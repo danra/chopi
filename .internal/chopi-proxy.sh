@@ -9,10 +9,12 @@
 # to a .caddy.log beside it.
 #
 # usage: chopi-proxy.sh --dir DIR --log FILE --parent PID --network FILE --add-network FILE
-#                       [--verbose]
+#                       [--verbose] [-- PROXY_FLAGS...]
 #
 # The --network file is the base network config, chopi's. The --add-network file is a workspace's
 # own network config (see workspace_config_dir), which adds to the base one. It may be missing.
+#
+# PROXY_FLAGS go directly to chopi-smokescreen.
 
 set -euo pipefail
 # The GitHub token is chopi-smokescreen's alone, which exports it again (see run_smokescreen): kept
@@ -41,6 +43,7 @@ while [ "$#" -gt 0 ]; do
         --add-network)      ADD_NETWORK="${2:-}" ;;
         --log)              LOG="${2:-}" ;;
         --parent)           PARENT_PID="${2:-}" ;;
+        --) shift; break ;;
         --verbose) VERBOSE=true; shift; continue ;;
         *) echo "error: unknown option: $1" >&2; exit 1 ;;
     esac
@@ -224,7 +227,7 @@ formatter=$!
 status=0
 TMPDIR="$PROXY_DIR" lead_group run_smokescreen "$PROXY_DIR" "$PARENT_PID" "$NETWORK" \
     "$CHOPI_DIR/.internal/github-relays-config.sh" "$CADDY_LOG" "$ADD_NETWORK" \
-    4>&2 2>&1 >&3 3>&- || status=$?
+    "$@" 4>&2 2>&1 >&3 3>&- || status=$?
 exec 3>&-
 # Our end of the FIFO closed, the formatter ends once it reads the rest. A second stop signal while
 # it does stops us waiting.
