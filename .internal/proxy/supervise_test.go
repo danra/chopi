@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -197,11 +196,7 @@ func TestWatchExitCancelsOnceTheProcessExits(t *testing.T) {
 }
 
 func TestWatchExitCancelsForAProcessAlreadyGone(t *testing.T) {
-	child := exec.Command("true")
-	if err := child.Run(); err != nil {
-		t.Fatal(err)
-	}
-	exited, err := watchExit(context.Background(), child.Process.Pid)
+	exited, err := watchExit(context.Background(), gonePID(t))
 	if err != nil {
 		t.Fatal(err)
 	}

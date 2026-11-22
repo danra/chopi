@@ -92,6 +92,18 @@ type relays struct {
 // portOf is the port l listens on.
 func portOf(l *net.TCPListener) int { return l.Addr().(*net.TCPAddr).Port }
 
+// parsePort parses a TCP port, 1 to 65535.
+func parsePort(text string) (int, error) {
+	port, err := strconv.ParseUint(text, 10, 16)
+	if err != nil {
+		return 0, err
+	}
+	if port == 0 {
+		return 0, errors.New("port 0")
+	}
+	return int(port), nil
+}
+
 // maxSocketPath is the longest unix socket path macOS binds: sun_path's 104 bytes, NUL included.
 const maxSocketPath = 103
 

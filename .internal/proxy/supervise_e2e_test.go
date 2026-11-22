@@ -128,6 +128,16 @@ func startSleep(t *testing.T) *exec.Cmd {
 	return sleep
 }
 
+// gonePID returns the PID of a process that ran and exited.
+func gonePID(t *testing.T) int {
+	t.Helper()
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	return cmd.Process.Pid
+}
+
 // startSupervisor runs chopi-smokescreen with a fake caddy behaving as caddyPlan says, and a
 // `sleep` as the parent it watches.
 func startSupervisor(t *testing.T, caddyPlan string) *supervisorRun {
