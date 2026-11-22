@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,12 +50,21 @@ type options struct {
 	// chopi's current network config template, for the advice on a refused network config.
 	networkTemplate string
 
+	// The session's port for each of the repo's loopback port names, and the dir their servers
+	// register in (see loopback.go).
+	loopbackPorts map[int]string
+	servingDir    string
+
 	smokeArgs []string
 }
 
+// loopbackPortName is a loopback port name: a lowercase letter, then at most 31 lowercase letters,
+// digits or underscores. So it is also safe as a file name in the serving dir.
+var loopbackPortName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+
 // parseOptions parses args (without the program name): chopi's flags, then "--" and smokescreen's.
 func parseOptions(args []string) (options, error) {
-	var opts options
+	opts := options{loopbackPorts: make(map[int]string)}
 	fs := flag.NewFlagSet("chopi-smokescreen", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&opts.dir, "dir", "", "")
@@ -64,6 +74,19 @@ func parseOptions(args []string) (options, error) {
 	fs.StringVar(&opts.relayConfig, "relay-config", "", "")
 	fs.StringVar(&opts.addNetwork, "add-network", "", "")
 	fs.StringVar(&opts.networkTemplate, "network-template", "", "")
+	fs.StringVar(&opts.servingDir, "serving-dir", "", "")
+	fs.Func("loopback-port", "", func(value string) error {
+		name, portText, _ := strings.Cut(value, "=")
+		port, err := strconv.Atoi(portText)
+		if !loopbackPortName.MatchString(name) || err != nil || port < 1 || port > 65535 {
+			return fmt.Errorf("--loopback-port: %q is not NAME=PORT", value)
+		}
+		if _, taken := opts.loopbackPorts[port]; taken {
+			return fmt.Errorf("--loopback-port: port %d given twice", port)
+		}
+		opts.loopbackPorts[port] = name
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		return opts, err
 	}
@@ -73,10 +96,11 @@ func parseOptions(args []string) (options, error) {
 	}
 	if opts.dir == "" || opts.parent <= 0 || opts.relayLog == "" ||
 		opts.network == "" || opts.relayConfig == "" ||
-		opts.addNetwork == "" || opts.networkTemplate == "" || opts.smokeArgs == nil {
+		opts.addNetwork == "" || opts.networkTemplate == "" || opts.smokeArgs == nil ||
+		(len(opts.loopbackPorts) > 0) != (opts.servingDir != "") {
 		return opts, errors.New("usage: chopi-smokescreen --dir DIR --parent PID " +
 			"--relay-log FILE --network FILE --add-network FILE --network-template FILE " +
-			"--relay-config CMD -- SMOKESCREEN_FLAGS...")
+			"--relay-config CMD [--serving-dir DIR --loopback-port NAME=PORT...] -- SMOKESCREEN_FLAGS...")
 	}
 	return opts, nil
 }
