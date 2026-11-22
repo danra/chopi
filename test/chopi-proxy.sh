@@ -451,6 +451,7 @@ while [ "\$#" -gt 0 ]; do
     case "\$1" in
         --log) log="\$2" ;;
         --dir) dir="\$2" ;;
+        --) printf '%s\n' "\$@" >> "$TMPDIR/stub-args"; break ;;
     esac
     case "\$1" in
         --log|--parent|--dir|--network|--add-network) printf '%s=%s\n' "\$1" "\$2" >> "$TMPDIR/stub-args"; shift 2 ;;
@@ -478,11 +479,11 @@ CHOPI_PROXY_LOG_DIR="$TMPDIR/logs"
 # The TMPDIR chopi was started with, before it took one of its own.
 user_tmpdir="$TMPDIR/user tmp"
 
-# start_proxy_with PLAN [USER_TMPDIR] -- start a session proxy under the stub.
+# start_proxy_with PLAN [USER_TMPDIR [PROXY_FLAGS...]] -- start a session proxy under the stub.
 start_proxy_with() {
     : > "$TMPDIR/stub-args"
     STUB_PLAN="$1" launch_session_proxy "$TMPDIR/network.yaml" "" "${2-$user_tmpdir}" \
-        "$TMPDIR/ws/$DEFAULT_NETWORK_CONFIG" && await_session_proxy
+        "$TMPDIR/ws/$DEFAULT_NETWORK_CONFIG" "${@:3}" && await_session_proxy
 }
 
 # Not in a $(...): the proxy must outlive the call, as it does in chopi, and a job started under job
@@ -538,6 +539,18 @@ rm -rf "$dir"
 
 start_proxy_with up "" 2>/dev/null
 assert_contains "$(cat "$TMPDIR/stub-args")" "TMPDIR=<unset>" "a proxy of a chopi started with no TMPDIR gets none"
+assert_not_contains "$(cat "$TMPDIR/stub-args")" "--loopback-port" "  -> with no loopback port options"
+stop_session_proxy
+
+start_proxy_with up "$user_tmpdir" --serving-dir /s --loopback-port web=24001 --loopback-port api=24002 \
+    2>/dev/null
+assert_contains "$(cat "$TMPDIR/stub-args")" "--
+--serving-dir
+/s
+--loopback-port
+web=24001
+--loopback-port
+api=24002" "a proxy of a repo with loopback ports gets their serving dir and both ports"
 stop_session_proxy
 
 start_proxy_with warn 2>"$TMPDIR/start.err"; st=$?

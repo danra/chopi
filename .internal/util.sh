@@ -813,9 +813,11 @@ is_github_relay_reroute_effective() {
     return 0
 }
 
-# run_chopi_smokescreen DIR PARENT NETWORK RENDER RELAY_LOG ADD_NETWORK -- run a session's proxy and
-# its GitHub relays on the network config file NETWORK. ADD_NETWORK adds to NETWORK, and may be
-# missing.
+# Run a session's proxy and its GitHub relays. ADD_NETWORK adds to NETWORK and may be missing.
+# Pass any loopback options through to the proxy.
+#
+# usage: run_chopi_smokescreen DIR PARENT NETWORK RENDER RELAY_LOG ADD_NETWORK
+#                             [--serving-dir DIR --loopback-port NAME=PORT...]
 #
 # Caddy's config is the output of RENDER, run with one argument per GitHub allowlist entry. The
 # proxy runs RENDER again whenever the allowlist changes, and on a save with no edit. Caddy's output goes to RELAY_LOG. The API
@@ -824,12 +826,14 @@ is_github_relay_reroute_effective() {
 #
 # The function execs, so its PID is the proxy's: run it in the background.
 run_chopi_smokescreen() {
-    arity 6
+    arity_min 6
     local dir="$1" parent="$2" network="$3" render="$4" relay_log="$5" add_network="$6"
+    shift 6
     exec "$SMOKESCREEN_BIN" --dir "$dir" --parent "$parent" --relay-log "$relay_log" \
         --network "$network" --add-network "$add_network" \
         --network-template "$CHOPI_DIR/$NETWORK_TEMPLATE" \
-        --relay-config "$render" -- --config-file "$CHOPI_DIR/.internal/smokescreen-config.yaml"
+        --relay-config "$render" "$@" \
+        -- --config-file "$CHOPI_DIR/.internal/smokescreen-config.yaml"
 }
 
 # Make dir $1, in an existing parent, a directory only we can reach: created so if missing, else
