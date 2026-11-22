@@ -27,6 +27,18 @@ func TestParseOptionsSplitsChopisFlagsFromSmokescreens(t *testing.T) {
 	}
 }
 
+func TestParseOptionsTakesLoopbackPortsByName(t *testing.T) {
+	opts, err := parseOptions(withRequired("--serving-dir", "/s",
+		"--loopback-port", "web=24001", "--loopback-port", "marimo=34567"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.servingDir != "/s" || len(opts.loopbackPorts) != 2 ||
+		opts.loopbackPorts[24001] != "web" || opts.loopbackPorts[34567] != "marimo" {
+		t.Errorf("parsed %+v", opts)
+	}
+}
+
 // requiredFlags are chopi's flags parseOptions requires, each with a value.
 var requiredFlags = []string{"--dir", "/d", "--parent", "42", "--relay-log", "/l",
 	"--network", "/n", "--relay-config", "/r", "--add-network", "/an",
@@ -46,14 +58,24 @@ func TestParseOptionsRefuses(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
-		requiredFlags,                  // no smokescreen flags
-		withRequired("--bogus", "1"),   // unknown
-		withRequired("--parent", "x"),  // not a pid
-		withRequired("--parent", "-1"), // not a pid
-		{"--dir"},                      // no value
+		requiredFlags,                                // no smokescreen flags
+		withRequired("--bogus", "1"),                 // unknown
+		withRequired("--parent", "x"),                // not a pid
+		withRequired("--parent", "-1"),               // not a pid
+		{"--dir"},                                    // no value
+		withRequired("--loopback-port", "web=24001"), // ports, but no serving dir
+		withRequired("--serving-dir", "/s"),          // a serving dir, but no ports
+		withRequired("--serving-dir", "/s", "--loopback-port", "web=24001",
+			"--loopback-port", "api=24001"), // a port given two names
 	} {
 		if _, err := parseOptions(args); err == nil {
 			t.Errorf("%q: accepted", args)
+		}
+	}
+	for _, port := range []string{"24001", "=24001", "web=", "web=x", "web=0", "web=65536", "../web=24001", "a/b=24001", "Web=24001"} {
+		args := withRequired("--serving-dir", "/s", "--loopback-port", port)
+		if _, err := parseOptions(args); err == nil {
+			t.Errorf("--loopback-port %q: accepted", port)
 		}
 	}
 }

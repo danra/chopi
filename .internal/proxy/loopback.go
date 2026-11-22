@@ -19,12 +19,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/stripe/smokescreen/pkg/smokescreen"
+	acl "github.com/stripe/smokescreen/pkg/smokescreen/acl/v1"
 	"golang.org/x/sys/unix"
 )
 
@@ -49,6 +53,94 @@ func newLoopbackPorts(names map[int]string, servingDir string) *loopbackPorts {
 	return &loopbackPorts{names: names, servingDir: servingDir, listeners: tcpListeners, process: processInfo}
 }
 
+// maxIdleConnsPerHost is how many idle connections to a host the proxy keeps for plain HTTP
+// requests to reuse. Go's default of 2 would have a client making more requests at once, as a
+// browser does, wait for the listeners' check, an lsof run, again and again. It applies to every
+// host, so it is set only in a session with loopback ports.
+const maxIdleConnsPerHost = 32
+
+// useWith has conf let requests reach the loopback ports, besides what its EgressACL allows: its
+// decider lets them through (allows), its ranges allow 127.0.0.1 on those ports alone, and its
+// dial connects to the port a server of the repo's serves them on (dial).
+func (l *loopbackPorts) useWith(conf *smokescreen.Config) error {
+	conf.EgressACL = loopbackDecider{l, conf.EgressACL}
+	var addresses []string
+	for port := range l.names {
+		addresses = append(addresses, fmt.Sprintf("127.0.0.1:%d", port))
+	}
+	if err := conf.SetAllowAddresses(addresses); err != nil {
+		return err
+	}
+	conf.ProxyDialTimeout = l.dial
+	if len(l.names) > 0 {
+		conf.TransportMaxIdleConnsPerHost = maxIdleConnsPerHost
+	}
+	return nil
+}
+
+// loopbackDecider decides by rules, but for a request for one of the repo's loopback ports, which
+// it lets through for the dial to decide on.
+type loopbackDecider struct {
+	ports *loopbackPorts
+	rules acl.Decider
+}
+
+func (d loopbackDecider) Decide(args acl.DecideArgs) (acl.Decision, error) {
+	if d.ports.allows(args) {
+		return acl.Decision{Result: acl.Allow, Reason: "a loopback port of the repo's, connected to only while served"}, nil
+	}
+	return d.rules.Decide(args)
+}
+
+// allows reports whether args ask for a loopback port by 127.0.0.1 or localhost, which the rules
+// would deny, as no network config allows them. Whether to connect is for the dial to decide.
+func (l *loopbackPorts) allows(args acl.DecideArgs) bool {
+	if args.Req == nil {
+		return false
+	}
+	if args.Host != "127.0.0.1" && !strings.EqualFold(args.Host, "localhost") {
+		return false
+	}
+	_, portText, err := net.SplitHostPort(args.Req.Host)
+	if err != nil {
+		return false
+	}
+	port, _ := strconv.Atoi(portText)
+	_, ok := l.names[port]
+	return ok
+}
+
+// dial is smokescreen's dial, as it would dial without one, but for a loopback port, which it
+// connects, on 127.0.0.1, to the port its name's `chopi --serve` session registered, only while
+// that session serves it. address is resolved: any name that resolves to loopback gets the check
+// too, whatever rule allowed it.
+//
+// It checks the listeners only once connected: a connection stays with the socket that listened as
+// it was made, so a process taking the port once the check is done can't get it, nor the request
+// sent on it.
+func (l *loopbackPorts) dial(ctx context.Context, network, address string, timeout time.Duration) (net.Conn, error) {
+	dialer := net.Dialer{Timeout: timeout}
+	host, portText, _ := net.SplitHostPort(address)
+	port, _ := strconv.Atoi(portText)
+	name, ok := l.names[port]
+	if !ok || !net.ParseIP(host).IsLoopback() {
+		return dialer.DialContext(ctx, network, address)
+	}
+	server, served, err := liveRegistration(filepath.Join(l.servingDir, name), l.process)
+	if err != nil {
+		return nil, refusal(name, err)
+	}
+	conn, err := dialer.DialContext(ctx, network, net.JoinHostPort("127.0.0.1", strconv.Itoa(served)))
+	if err != nil {
+		return nil, err
+	}
+	if err := l.checkListeners(ctx, served, server); err != nil {
+		conn.Close()
+		return nil, refusal(name, err)
+	}
+	return conn, nil
+}
+
 // readRegistration returns the content of the registration at path and the time it was written,
 // both of the one file (openRegular).
 func readRegistration(path string) ([]byte, time.Time, error) {
@@ -59,6 +151,11 @@ func readRegistration(path string) ([]byte, time.Time, error) {
 	defer registration.Close()
 	content, err := io.ReadAll(registration)
 	return content, st.ModTime(), err
+}
+
+// refusal is the error refusing to connect to the loopback port name, because of reason.
+func refusal(name string, reason error) error {
+	return fmt.Errorf("chopi: not connecting to loopback port %s: %w", name, reason)
 }
 
 // liveRegistration returns the process and the port the registration at path names, if the process

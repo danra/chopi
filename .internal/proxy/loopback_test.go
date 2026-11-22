@@ -7,11 +7,16 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stripe/smokescreen/pkg/smokescreen"
+	acl "github.com/stripe/smokescreen/pkg/smokescreen/acl/v1"
 )
 
 // testLoopbackPort is the session's port for the loopback port testLoopbackName, served on
@@ -21,6 +26,27 @@ const (
 	testLoopbackName = "web"
 	testServedPort   = 34567
 )
+
+func TestLoopbackPortsAllowOnlyTheirPortsOnLoopback(t *testing.T) {
+	l := testLoopbackPorts(t)
+	port, other := strconv.Itoa(testLoopbackPort), strconv.Itoa(testLoopbackPort+1)
+	for _, c := range []struct {
+		host, reqHost string
+		want          bool
+	}{
+		{"127.0.0.1", "127.0.0.1:" + port, true},
+		{"localhost", "localhost:" + port, true},
+		{"LocalHost", "LocalHost:" + port, true},
+		{"127.0.0.1", "127.0.0.1:" + other, false},
+		{"127.0.0.1", "127.0.0.1", false},
+		{"example.com", "example.com:" + port, false},
+	} {
+		got := l.allows(acl.DecideArgs{Host: c.host, Req: &http.Request{Host: c.reqHost}})
+		if got != c.want {
+			t.Errorf("allows(%s, %s) = %v, want %v", c.host, c.reqHost, got, c.want)
+		}
+	}
+}
 
 // testLoopbackPorts is the loopback port testLoopbackName, by testLoopbackPort, with a serving dir
 // of its own.
@@ -158,6 +184,44 @@ func TestProcessInfoRefusesAProcessGone(t *testing.T) {
 	}
 }
 
+// startServingProxy starts the proxy (startProxy) with the loopback port testLoopbackName the
+// session's port, served on server's port by the process serving.
+func startServingProxy(t *testing.T, server *httptest.Server, serving int) *http.Client {
+	l := testLoopbackPorts(t)
+	register(t, l, serving, serverPort(server))
+	return startProxy(t, l)
+}
+
+// startProxy starts the proxy's smokescreen, as main does, its rules allowing nothing, with the
+// loopback ports l. It returns a client using the proxy.
+func startProxy(t *testing.T, l *loopbackPorts) *http.Client {
+	listener, err := listenLoopback()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := smokescreen.NewConfig()
+	useListener(conf, listener)
+	conf.AcceptResponseHandler = streamUnsizedResponse
+	conf.AllowMissingRole = true
+	rules, err := newRules(conf, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf.EgressACL = rules
+	if err := l.useWith(conf); err != nil {
+		t.Fatal(err)
+	}
+	quit := make(chan interface{})
+	go smokescreen.StartWithConfig(conf, quit)
+	t.Cleanup(func() { close(quit) })
+	client := &http.Client{
+		Transport: &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: listener.Addr().String()})},
+		Timeout:   5 * time.Second,
+	}
+	t.Cleanup(client.CloseIdleConnections)
+	return client
+}
+
 func helloServer(t *testing.T) *httptest.Server {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "hello")
@@ -168,6 +232,57 @@ func helloServer(t *testing.T) *httptest.Server {
 
 // serverPort is the port server listens on.
 func serverPort(server *httptest.Server) int { return portOf(server.Listener.(*net.TCPListener)) }
+
+// assertRefused checks the proxy refuses to get url with client, because of why.
+func assertRefused(t *testing.T, client *http.Client, url, why string) {
+	t.Helper()
+	if status, body := getWithStatus(t, client, url); status == http.StatusOK || strings.Contains(body, "hello") {
+		t.Errorf("got %d %q through, %s", status, body, why)
+	}
+}
+
+// sessionURL is the URL of the loopback port testLoopbackName, by host and the session's port.
+func sessionURL(host string) string {
+	return fmt.Sprintf("http://%s:%d/", host, testLoopbackPort)
+}
+
+// This process listens, so registered as the server, it serves, on the port it registered.
+func TestProxyConnectsToALoopbackPortServed(t *testing.T) {
+	server := helloServer(t)
+	client := startServingProxy(t, server, os.Getpid())
+	for _, host := range []string{"127.0.0.1", "localhost"} {
+		status, body := getWithStatus(t, client, sessionURL(host))
+		if status != http.StatusOK || body != "hello" {
+			t.Errorf("%s: got %d %q, want the server's hello", host, status, body)
+		}
+	}
+}
+
+func TestProxyRefusesALoopbackPortNoSessionServes(t *testing.T) {
+	client := startProxy(t, testLoopbackPorts(t))
+	assertRefused(t, client, sessionURL("127.0.0.1"), "with no session serving")
+}
+
+// A session registered as serving, but another process listening: this one, which doesn't
+// descend from the sleep registered.
+func TestProxyRefusesALoopbackPortAnotherProcessListensOn(t *testing.T) {
+	sleep := startSleep(t)
+	// Registered after the sleep started, as chopi registers after it starts.
+	time.Sleep(10 * time.Millisecond)
+	server := helloServer(t)
+	client := startServingProxy(t, server, sleep.Process.Pid)
+	assertRefused(t, client, sessionURL("127.0.0.1"), "from a process outside the serving session")
+}
+
+// A loopback port the session has no name for stays refused, served or not: the port a name is
+// served on among them, as the proxy connects to it only by the session's port for the name.
+func TestProxyRefusesOtherLoopbackPorts(t *testing.T) {
+	server := helloServer(t)
+	other := helloServer(t)
+	client := startServingProxy(t, server, os.Getpid())
+	assertRefused(t, client, other.URL, "from a port not the repo's")
+	assertRefused(t, client, server.URL, "from the port served, not the session's for its name")
+}
 
 func TestTCPListenersFindsThisProcess(t *testing.T) {
 	server := helloServer(t)
@@ -188,5 +303,44 @@ func TestTCPListenersFindsNoneOnAFreePort(t *testing.T) {
 	}
 	if len(pids) != 0 {
 		t.Skipf("port 29999 is in use, by %v", pids)
+	}
+}
+
+// The session's server stops right after the check finds it listening, and a process outside the
+// session takes its port: the request must not reach the process that took it.
+func TestDialDoesNotReachAProcessTakingThePortAfterTheCheck(t *testing.T) {
+	served, err := listenLoopback()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer served.Close()
+	port := portOf(served)
+	before := time.Now().Add(-time.Hour)
+	// chopi (100) serving, its server (102) under it.
+	procs := map[int]fakeProcess{100: {1, before}, 102: {100, before}}
+	l := testLoopbackPorts(t)
+	l.process = fakeProcesses(procs)
+	register(t, l, 100, port)
+	var taker *net.TCPListener
+	l.listeners = func(context.Context, int) ([]int, error) {
+		// The server listens as the check asks, then stops, and the other process takes its port.
+		served.Close()
+		taker, err = net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+		if err != nil {
+			t.Fatalf("taking the port: %v", err)
+		}
+		t.Cleanup(func() { taker.Close() })
+		return []int{102}, nil
+	}
+
+	conn, err := l.dial(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(testLoopbackPort)), time.Second)
+	if err == nil {
+		defer conn.Close()
+		conn.Write([]byte("GET / HTTP/1.1\r\n\r\n"))
+	}
+	taker.SetDeadline(time.Now().Add(200 * time.Millisecond))
+	if reached, err := taker.Accept(); err == nil {
+		reached.Close()
+		t.Fatal("the dial reached the process that took the port after the check")
 	}
 }
