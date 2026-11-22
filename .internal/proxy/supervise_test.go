@@ -30,28 +30,52 @@ func TestParseOptionsSplitsChopisFlagsFromSmokescreens(t *testing.T) {
 	}
 }
 
+func TestParseOptionsTakesLoopbackPortsByName(t *testing.T) {
+	opts, err := parseOptions(append(slices.Clone(requiredFlags), "--serving-dir", "/s",
+		"--loopback-port", "web=24001", "--loopback-port", "marimo=34567", "--"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.servingDir != "/s" || len(opts.loopbackPorts) != 2 ||
+		opts.loopbackPorts[24001] != "web" || opts.loopbackPorts[34567] != "marimo" {
+		t.Errorf("parsed %+v", opts)
+	}
+}
+
+// requiredFlags are chopi's flags parseOptions requires, each with a value.
+var requiredFlags = []string{"--dir", "/d", "--parent", "42", "--relay-log", "/l",
+	"--network", "/n", "--relay-config", "/r", "--add-network", "/an",
+	"--network-template", "/t"}
+
 func TestParseOptionsRefuses(t *testing.T) {
-	all := []string{"--dir", "/d", "--parent", "42", "--relay-log", "/l",
-		"--network", "/n", "--relay-config", "/r", "--add-network", "/an",
-		"--network-template", "/t"}
 	// Each of chopi's flags left out in turn.
-	for i := 0; i < len(all); i += 2 {
-		args := append(slices.Clone(all[:i]), all[i+2:]...)
+	for i := 0; i < len(requiredFlags); i += 2 {
+		args := append(slices.Clone(requiredFlags[:i]), requiredFlags[i+2:]...)
 		if _, err := parseOptions(append(args, "--")); err == nil {
-			t.Errorf("accepted without %s", all[i])
+			t.Errorf("accepted without %s", requiredFlags[i])
 		}
 	}
 	for _, args := range [][]string{
-		all, // no smokescreen flags
-		append(slices.Clone(all), "--bogus", "1", "--"), // unknown
+		requiredFlags, // no smokescreen flags
+		append(slices.Clone(requiredFlags), "--bogus", "1", "--"), // unknown
 		{"--dir", "/d", "--parent", "x", "--relay-log", "/l", "--network", "/n",
 			"--add-network", "/an", "--relay-config", "/r", "--"}, // not a pid
 		{"--dir", "/d", "--parent", "-1", "--relay-log", "/l", "--network", "/n",
 			"--add-network", "/an", "--relay-config", "/r", "--"}, // not a pid
 		{"--dir"}, // no value
+		append(slices.Clone(requiredFlags), "--loopback-port", "web=24001", "--"), // ports, but no serving dir
+		append(slices.Clone(requiredFlags), "--serving-dir", "/s", "--"),          // a serving dir, but no ports
+		append(slices.Clone(requiredFlags), "--serving-dir", "/s", "--loopback-port", "web=24001",
+			"--loopback-port", "api=24001", "--"), // a port given two names
 	} {
 		if _, err := parseOptions(args); err == nil {
 			t.Errorf("%q: accepted", args)
+		}
+	}
+	for _, port := range []string{"24001", "=24001", "web=", "web=x", "web=0", "web=65536", "../web=24001", "a/b=24001", "Web=24001"} {
+		args := append(slices.Clone(requiredFlags), "--serving-dir", "/s", "--loopback-port", port, "--")
+		if _, err := parseOptions(args); err == nil {
+			t.Errorf("--loopback-port %q: accepted", port)
 		}
 	}
 }

@@ -3,7 +3,8 @@
 // session's GitHub relays, which Caddy serves.
 //
 //	chopi-smokescreen --dir DIR --parent PID --relay-log FILE --network FILE --add-network FILE
-//	                  --network-template FILE --relay-config CMD -- SMOKESCREEN_FLAGS...
+//	                  --network-template FILE --relay-config CMD
+//	                  [--serving-dir DIR --loopback-port NAME=PORT...] -- SMOKESCREEN_FLAGS...
 //
 //   - Smokescreen's flags and log output are identical to the standalone smokescreen binary's,
 //     but for where it listens: --listen-ip and --listen-port are ignored. Smokescreen takes its
@@ -18,6 +19,9 @@
 //     file.
 //   - Rules allowing a GitHub host that takes writes (see gitHubExfiltration) are refused, as the
 //     proxy starts and on a reload alike: they would let a sandboxed command around the GitHub relays.
+//   - Each --loopback-port is a loopback port of the repo's, NAME, by the PORT the session knows it
+//     as, which the proxy connects to only while a `chopi --serve` session registered in
+//     --serving-dir serves it, on the port it registered (see loopback.go).
 //   - Every listener is opened here, on a loopback port the kernel picks, or the unix socket
 //     DIR/gh.sock, so no other process can take it first. Smokescreen serves its own; Caddy, started
 //     with its config on stdin and its output in the --relay-log FILE, inherits the relays'.
@@ -760,6 +764,9 @@ func main() {
 		fail("could not load the network config: %v", err)
 	}
 	conf.EgressACL = taker
+	if len(opts.loopbackPorts) > 0 {
+		newLoopbackPorts(opts.loopbackPorts, opts.servingDir).useWith(conf)
+	}
 
 	proxyListener, err := listenLoopback()
 	if err != nil {

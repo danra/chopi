@@ -255,13 +255,20 @@ func (run *supervisorRun) apiClient() *http.Client {
 
 func get(t *testing.T, client *http.Client, url string) string {
 	t.Helper()
+	_, body := getWithStatus(t, client, url)
+	return body
+}
+
+// getWithStatus gets url with client, returning the status and body.
+func getWithStatus(t *testing.T, client *http.Client, url string) (int, string) {
+	t.Helper()
 	resp, err := client.Get(url)
 	if err != nil {
 		t.Fatalf("GET %s: %v", url, err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
-	return string(body)
+	return resp.StatusCode, string(body)
 }
 
 func TestSupervisorServesAndStopsWithItsParent(t *testing.T) {
