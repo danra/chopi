@@ -28,7 +28,8 @@ SESSION_RELAY_PORT=""
 SESSION_GH_SOCK=""
 
 # Start the session's proxy on the network config NETWORK, with its log verbose when VERBOSE is
-# non-empty. ADD_NETWORK adds to NETWORK, and may be missing.
+# non-empty. ADD_NETWORK adds to NETWORK, and may be missing. Pass any loopback options through to
+# the proxy.
 #
 # This returns as soon as the proxy is launched, so chopi goes on with its own setup as the proxy
 # starts. await_session_proxy waits for the proxy.
@@ -38,9 +39,11 @@ SESSION_GH_SOCK=""
 # opens can outlive the session, and so must the TMPDIR it's given.
 #
 # usage: launch_session_proxy NETWORK VERBOSE USER_TMPDIR ADD_NETWORK
+#                            [--serving-dir DIR --loopback-port NAME=PORT...]
 launch_session_proxy() {
-    arity 4
+    arity_min 4
     local network="$1" verbose="$2" user_tmpdir="$3" add_network="$4"
+    shift 4
 
     if [ ! -x "$SMOKESCREEN_BIN" ]; then
         echo "chopi: can't run chopi's proxy. Build it with the installer ($CHOPI_DIR/install.sh)" >&2
@@ -80,7 +83,7 @@ launch_session_proxy() {
     local tmpdir_env=(env -u TMPDIR)
     [ -n "$user_tmpdir" ] && tmpdir_env=(env TMPDIR="$user_tmpdir")
     "${tmpdir_env[@]}" "$SMOKESCREEN_BIN" setsid \
-        "$CHOPI_PROXY_SCRIPT" --dir "$SESSION_PROXY_DIR" "${flags[@]}" </dev/null 2>"$SESSION_PROXY_ERR" &
+        "$CHOPI_PROXY_SCRIPT" --dir "$SESSION_PROXY_DIR" "${flags[@]}" -- "$@" </dev/null 2>"$SESSION_PROXY_ERR" &
     SESSION_PROXY_PID=$!
 }
 
