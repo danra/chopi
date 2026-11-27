@@ -868,37 +868,41 @@ assert_contains "$out" "docs/Notes.md" "  -> shown at its path in the committing
 
 
 # ---------------------------------------------------------------------------
-echo "a target that cannot be written"
+echo "a target that is no longer there"
 # ---------------------------------------------------------------------------
 reset_fixture
 vanishing="$TMPDIR/vanishing"
 mkdir -p "$vanishing"
-write_config "$TMPDIR/vanishing.sh" "$vanishing"
+write_config "$TMPDIR/vanishing.sh" "$target" "$vanishing"
 queue="$(build_queue "$work" "$TMPDIR/vanishing.sh")"
 vanishing_slot="$queue/$(path_id "$vanishing")"
 printf 'x\n' > "$vanishing_slot/gone.patch"
 printf 'x\n' > "$vanishing_slot/alongside.patch"
+slot="$queue/$(path_id "$target")"
+queue_patch fine "A rule for the target that is fine."
 rmdir "$vanishing"
 out="$(review_with "$TMPDIR/vanishing.sh" a)"
-assert_contains "$out" "chopi-review: safe write target is not a directory" \
-    "a target that isn't there is refused"
-assert_eq "$(printf '%s\n' "$out" | grep -c 'is not a directory')" 1 \
+assert_contains "$out" "chopi-review: $vanishing is no longer there" \
+    "a target that isn't there anymore takes no patches"
+assert_eq "$(printf '%s\n' "$out" | grep -c 'is no longer there')" 1 \
     "  -> saying it once for the slot, not once per patch it holds"
 assert_contains "$out" "2 failed" "  -> but counting every patch it turned away"
 assert_present "$vanishing_slot/gone.patch" "  -> and leaving them queued"
+assert_eq "$(target_log)" "fine" "  -> without holding up the patches of the other targets"
 
+# A target relative to a removed workspace went with it, but the others are still there.
 reset_fixture
-vanished="$TMPDIR/vanished"
-mkdir -p "$vanished"
-write_config "$TMPDIR/half-usable.sh" "$target" "$vanished"
-queue="$(build_queue "$work" "$TMPDIR/half-usable.sh")"
-slot="$queue/$(path_id "$target")"
-queue_patch stopped "A rule for the target that is fine."
-rmdir "$vanished"
-out="$(review_with "$TMPDIR/half-usable.sh" a)"
-assert_contains "$out" "is not a directory" "one entry that can't be honored refuses the whole queue"
-assert_eq "$(target_num_commits)" "$fixture_num_commits" "  -> committing nothing for the target that is fine"
-assert_present "$slot/stopped.patch"     "  -> whose patches wait for the config to be fixed"
+removed="$TMPDIR/removed-work"
+make_repo "$removed"
+mkdir "$removed/notes"
+write_config "$TMPDIR/with-relative.sh" "$target" notes
+removed_queue="$(build_queue "$removed" "$TMPDIR/with-relative.sh")"
+queue_patch_into "from a removed workspace" "$(slot_dir "$removed_queue" "$target")" "Keep this." \
+    Guidelines.md "$target"
+rm -rf "$removed"
+review_with "$TMPDIR/with-relative.sh" a >/dev/null
+assert_eq "$(target_log)" "from a removed workspace" \
+    "a removed workspace's patches for a target still there apply"
 
 # Every rule chopi refuses a target on is asked again here, off a config that may have been edited
 # since. A git directory matters most: chopi would never have built this slot, but the queue is
