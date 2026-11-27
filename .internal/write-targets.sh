@@ -152,7 +152,23 @@ validate_write_target() {
 CHOPI_WRITE_TARGET_PATHS=()
 validate_write_targets() {
     arity 2
-    local workspace="$1" prog="$2"
+    validate_write_targets_on_missing "$1" "$2" refuse
+}
+
+# usage: validate_write_targets_on_missing WORKSPACE PROG refuse|skip
+#
+# Validate as validate_write_targets does, but with skip, leave out a target that isn't there
+# rather than fail, succeeding with the targets that are. For reviewing patches queued earlier,
+# whose target may have gone since, e.g. one relative to a removed workspace: its patches can
+# only wait, but the other targets' still apply.
+validate_write_targets_on_missing() {
+    arity 3
+    local workspace="$1" prog="$2" on_missing="$3"
+    case "$on_missing" in
+        refuse|skip) ;;
+        *) printf 'BUG: validate_write_targets_on_missing expects refuse or skip, got %s\n' "$on_missing" >&2
+           return 1 ;;
+    esac
 
     CHOPI_WRITE_TARGET_PATHS=()
     local configured path paths=() ok=1
@@ -174,6 +190,8 @@ validate_write_targets() {
             echo "$prog: two safe write targets resolve to the same path: $path" >&2
             ok=""; continue
         fi
+
+        [ "$on_missing" = skip ] && [ ! -e "$path" ] && continue
 
         # Launching chopi inside a safe write target: its write-deny would cover every file the
         # session writes, so the target is either left unenforced for this run or refused. A

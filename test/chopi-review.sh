@@ -897,7 +897,7 @@ make_repo "$removed"
 mkdir "$removed/notes"
 write_config "$TMPDIR/with-relative.sh" "$target" notes
 removed_queue="$(build_queue "$removed" "$TMPDIR/with-relative.sh")"
-queue_patch_into "from a removed workspace" "$(slot_dir "$removed_queue" "$target")" "Keep this." \
+queue_patch_into "from a removed workspace" "$removed_queue/$(path_id "$target")" "Keep this." \
     Guidelines.md "$target"
 rm -rf "$removed"
 review_with "$TMPDIR/with-relative.sh" a >/dev/null

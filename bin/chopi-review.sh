@@ -72,7 +72,9 @@ slot_review_target() {
         printf '%s' "$target"
         return 0
     fi
-    echo "chopi-review: $target is no longer a safe write target; leaving its patches in $slot" >&2
+    local why="no longer a safe write target"
+    [ -e "$target" ] || why="no longer there"
+    echo "chopi-review: $target is $why; leaving its patches in $slot" >&2
     return 1
 }
 
@@ -619,7 +621,7 @@ review_workspace_queue() {
     fi
 
     # chopi's config is the single source for what the valid safe write targets are
-    if ! validate_write_targets "$workspace" chopi-review; then
+    if ! validate_write_targets_on_missing "$workspace" chopi-review skip; then
         echo "chopi-review: invalid safe write targets configuration, leaving patches in place." >&2
         failed=$((failed + pending_count))
         return 0
