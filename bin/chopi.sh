@@ -203,7 +203,8 @@ main() {
     # contains it under CHOPI_ALLOW_SAFE_WRITE_TARGET, drops out, and all dropping out
     # leaves no queue to set up.
     if [ "${#CHOPI_WRITE_TARGET_PATHS[@]}" -gt 0 ]; then
-        queue_dir="$(create_patch_queue "$run_dir")" \
+        { queue_dir="$(create_patch_queue "$run_dir")" \
+            && record_repo_config "$queue_dir" "$ws_config_dir"; } \
             || { echo "chopi: refusing to run" >&2; return 1; }
         local queue_profile
         queue_profile="$(new_profile patch-queue write_patch_queue_profile "$queue_dir")" || return 1

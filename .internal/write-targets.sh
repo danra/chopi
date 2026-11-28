@@ -237,12 +237,21 @@ refuse_irregular_record() {
 
 # Write VALUE as the NAME record in DIR.
 #
+# Written aside and renamed into place, not rewritten in place: another hard link to an old record,
+# which the profile's deny on it can't see, keeps the old one, neither overwritten by the new one
+# nor a way to change it.
+#
 # usage: write_record DIR NAME VALUE
 write_record() {
     arity 3
-    local record="$1/$2"
-    printf '%s\0' "$3" > "$record" \
-        || { echo "chopi: cannot write the $2 record at '$record'" >&2; return 1; }
+    local record="$1/$2" tmp
+    tmp="$(mktemp "$record.XXXXXX")" \
+        || { echo "chopi: cannot create a temp file for the $2 record at '$record'" >&2; return 1; }
+    if ! printf '%s\0' "$3" > "$tmp" || ! mv -f "$tmp" "$record"; then
+        rm -f "$tmp"
+        echo "chopi: cannot write the $2 record at '$record'" >&2
+        return 1
+    fi
 }
 
 # Create queue or slot dir $1 holding its $2 (WORKSPACE/TARGET) record naming path $3, or check
@@ -372,6 +381,20 @@ clear_retired_slots() {
     return 1
 }
 
+# Record CONFIG_DIR, the own config dir of the repo the session of QUEUE runs in, as its
+# REPO_CONFIG, for chopi-review to take the repo's own targets from, even once the workspace is
+# gone. Rewritten on every launch, it names the repo of the queue's latest session. Unlike
+# WORKSPACE, nothing in a name checks it: it rests on the profile, which leaves the queue's own dir
+# read-only in the sandbox and denies writing the record even where a broader grant covers it.
+# That deny can't see another hard link to the record, so chopi-review refuses a record with one.
+#
+# usage: record_repo_config QUEUE CONFIG_DIR
+record_repo_config() {
+    arity 2
+    refuse_irregular_record "$1/REPO_CONFIG" REPO_CONFIG "delete it" \
+        && write_record "$1" REPO_CONFIG "$2"
+}
+
 # Set VAR to the NAME record in DIR, or to nothing when it is missing, not a regular file, or
 # unreadable.
 #
@@ -432,6 +455,9 @@ write_patch_queue_profile() {
             rule 'allow file-write*' subpath "$slot"
             rule 'deny file-write*' literal "$slot/TARGET"
         done
+        # See record_repo_config. A broader grant still covers other queues' records:
+        # chopi-review's own checks of a record bound what one changed there can name.
+        rule 'deny file-write*' literal "$queue_dir/REPO_CONFIG"
         pin_ancestries "$queue_dir" "${slots[@]+"${slots[@]}"}"
 
         echo ";; chopi: stat-only on the queue's dir chain below HOME"
