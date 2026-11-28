@@ -279,7 +279,7 @@ load_workspace_config() {
 }
 
 # The sandbox config arrays a workspace's own sandbox config may add to.
-WORKSPACE_SANDBOX_ARRAYS=(CHOPI_SAFEHOUSE_FLAGS CHOPI_EXTRA_ENV CHOPI_GIT_CONFIG)
+WORKSPACE_SANDBOX_ARRAYS=(CHOPI_SAFEHOUSE_FLAGS CHOPI_EXTRA_ENV CHOPI_GIT_CONFIG CHOPI_SAFE_WRITE_TARGETS)
 
 # Add what the workspace's own sandbox config FILE adds to the sandbox config arrays
 # (WORKSPACE_SANDBOX_ARRAYS), for its sessions alone, as workspace-sandbox-loader.sh reports it. A

@@ -101,11 +101,12 @@ settings can be reviewed later):
 
 Edits to `config/sandbox.sh` take effect on any following `chopi` invocations.
 
-`config/sandbox.sh` applies to every project. To grant a path, or set an env var or git config, for a
-single project, put it in that repo's own `sandbox.sh` instead, in the repo's own config dir (see
-above), which adds to the base config for its sessions alone. `chopi --config-paths` prints its
-path, and a session has it in `$CHOPI_WORKSPACE_SANDBOX_CONFIG`. It's bash, like the base config, and
-may only add to `CHOPI_SAFEHOUSE_FLAGS`, `CHOPI_EXTRA_ENV` and `CHOPI_GIT_CONFIG`.
+`config/sandbox.sh` applies to every project. To grant a path, set an env var or git config, or add
+a safe write target for a single project, put it in that repo's own `sandbox.sh` instead, in the
+repo's own config dir (see above), which adds to the base config for its sessions alone.
+`chopi --config-paths` prints its path, and a session has it in `$CHOPI_WORKSPACE_SANDBOX_CONFIG`.
+It's bash, like the base config, and may only add to `CHOPI_SAFEHOUSE_FLAGS`, `CHOPI_EXTRA_ENV`,
+`CHOPI_GIT_CONFIG` and `CHOPI_SAFE_WRITE_TARGETS`.
 It's sourced in a bash of its own, with those arrays empty, so assigning one adds to it just as
 appending does. E.g.:
 
@@ -114,10 +115,10 @@ CHOPI_SAFEHOUSE_FLAGS=(--add-dirs-ro "$HOME/data/myapp")
 CHOPI_EXTRA_ENV=(MYAPP_DATA="$HOME/data/myapp")
 ```
 
-Setting any other `CHOPI_` variable (safe write targets, the proxy config, worktree setup) is
-refused, as is a failing command; those stay in the base config. Like that one, it takes effect as a
-session starts, not mid-session. A mistake in it, or a symlink or a file with other hard links,
-keeps a session from starting.
+Setting any other `CHOPI_` variable (the proxy config, worktree setup) is refused, as is a failing
+command; those stay in the base config. Like that one, it takes effect as a session starts, not
+mid-session. A mistake in it, or a symlink or a file with other hard links, keeps a session from
+starting.
 
 Both configuration files are created once on install and then **never overwritten**, so any
 edits persist on reinstalls. When updating Chopi, you can examine the templates under
@@ -254,8 +255,9 @@ Sometimes a change should be read before it lands, for example:
   your team, which the sandbox grants read-only.
 - A persistent change to an in-workspace CLAUDE.md file.
 
-`CHOPI_SAFE_WRITE_TARGETS` in `config/sandbox.sh` names paths of such directories/single files,
-absolute or relative to the workspace dir. For example:
+`CHOPI_SAFE_WRITE_TARGETS` in `config/sandbox.sh`, or in a repo's own `sandbox.sh` for that repo
+alone, names paths of such directories/single files, absolute or relative to the workspace dir.
+For example:
 
 ```sh
 CHOPI_SAFE_WRITE_TARGETS=(
@@ -272,7 +274,8 @@ currently provides such instructions out-of-the box for Claude Code (see
 [Claude Code Integration](#claude-code-integration) above).
 
 When the command exits, `chopi` offers to review all patches queued in the workspace. You can also
-run `chopi-review` at any time to review all queued patches across all workspaces. For each patch,
+run `chopi-review` at any time to review all queued patches across all workspaces. A workspace's
+patches apply only to the base config's targets and those of the workspace's repo. For each patch,
 you are presented with the proposed message and diff, and choose to apply, reject or skip it.
 Applying a patch commits it in the repo holds the target (or stops to let you resolve a conflict),
 or writes it in place leaving a `.orig` backup if the target isn't contained in a repo. Nothing is

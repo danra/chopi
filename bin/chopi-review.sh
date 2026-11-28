@@ -19,11 +19,12 @@ in_sandbox="${CHOPI_DIR:+1}"
 . "$SCRIPT_DIR/../.internal/util.sh"
 . "$SCRIPT_DIR/../.internal/git-layout.sh"
 . "$SCRIPT_DIR/../.internal/write-targets.sh"
+. "$SCRIPT_DIR/../.internal/preflight.sh"
 
 usage="usage: chopi-review [--config FILE] [--queue DIR]
 
-  --config FILE    take the safe write targets from FILE instead of the default
-                   config/sandbox.sh
+  --config FILE    take the base safe write targets from FILE instead of the
+                   default config/sandbox.sh; each workspace's repo may add its own
   --queue DIR      review only the patches in queue DIR, instead of every
                    workspace's"
 
@@ -599,6 +600,33 @@ review_patch() {
     fi
 }
 
+# Add to the sandbox config arrays what the own sandbox config of the repo QUEUE's sessions ran in
+# adds, as chopi does for them, from the config dir the queue records: the workspace may be gone, e.g.
+# a removed worktree, or hold another repo by now. A queue from before chopi recorded it leaves its
+# patches to the base config's targets.
+#
+# The config dir runs on the host here, so the record must be one no session could have changed
+# (record_repo_config): with no other hard link, naming a dir in PROXY_CONFIG_DIR, as chopi requires
+# of it at launch (resolve_workspace_config_dir).
+#
+# usage: add_repo_sandbox_config QUEUE
+add_repo_sandbox_config() {
+    arity 1
+    local record="$1/REPO_CONFIG" config_dir resolved
+    read_record config_dir "$1" REPO_CONFIG
+    if [ -z "$config_dir" ]; then
+        echo "chopi-review: $1 records no repo config, so its patches apply only to the base config's targets." >&2
+        return 0
+    fi
+    check_config_file_links "$record" "the REPO_CONFIG record" \
+        "chopi-review could run the sandbox config of another dir on the host" || return 1
+    resolved_path resolved "$config_dir" || return 1
+    require_in_proxy_config_dir "$resolved" \
+        "chopi-review: the REPO_CONFIG record at '$record' names '$config_dir', out of $PROXY_CONFIG_DIR." \
+        "Delete the record; the next session there records it again." || return 1
+    load_workspace_config "$resolved"
+}
+
 review_workspace_queue() {
     arity 1
     local queue_dir="$1"
@@ -620,7 +648,18 @@ review_workspace_queue() {
         return 0
     fi
 
-    # chopi's config is the single source for what the valid safe write targets are
+    # chopi's config is the single source for what the valid safe write targets are: the base
+    # config's, plus what the repo's own adds, into local copies of the base config's arrays so that
+    # nothing it adds carries over to the next workspace.
+    local name
+    for name in "${WORKSPACE_SANDBOX_ARRAYS[@]}"; do
+        eval "local -a ${name}=(\"\${${name}[@]+\"\${${name}[@]}\"}\")"
+    done
+    if ! add_repo_sandbox_config "$queue_dir"; then
+        echo "chopi-review: could not load the own config of the repo at '$workspace', leaving its patches in place." >&2
+        failed=$((failed + pending_count))
+        return 0
+    fi
     if ! validate_write_targets_on_missing "$workspace" chopi-review skip; then
         echo "chopi-review: invalid safe write targets configuration, leaving patches in place." >&2
         failed=$((failed + pending_count))
@@ -687,11 +726,6 @@ main() {
     # shellcheck source=/dev/null  # can't follow user-supplied config path at lint time
     . "$config"
 
-    if [ "${#CHOPI_SAFE_WRITE_TARGETS[@]}" -eq 0 ]; then
-        echo "chopi-review: no safe write targets configured; add one to CHOPI_SAFE_WRITE_TARGETS in $config"
-        return 0
-    fi
-
     # One workspace queue with --queue, which is how chopi scopes the offer it makes when a session
     # exits: the patches counted in the offer are then the patches put to the reviewer. Every
     # workspace's otherwise, since a review asked for by hand is not asking about any one session.
@@ -711,6 +745,10 @@ main() {
 
     if [ "$((applied + rejected + skipped + failed))" -eq 0 ]; then
         echo "chopi-review: nothing pending."
+        if [ "${#CHOPI_SAFE_WRITE_TARGETS[@]}" -eq 0 ]; then
+            echo "chopi-review: no safe write targets in $config; add some to CHOPI_SAFE_WRITE_TARGETS"
+            echo "              there, or in a repo's own sandbox.sh (chopi --config-paths prints its path)."
+        fi
         return 0
     fi
 

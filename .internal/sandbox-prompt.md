@@ -138,13 +138,12 @@ what the trade is; don't hand over both and leave the choice open.
 
 chopi's own config is deliberately ineligible as a target.
 
-`CHOPI_SAFEHOUSE_FLAGS` (like `CHOPI_EXTRA_ENV` and `CHOPI_GIT_CONFIG`) is set at two levels:
-in `config/sandbox.sh`, for every project, or in this repo's own sandbox config, which adds to
-it for this repo's sessions alone. Recommend this repo's own unless every project needs the
-grant. Its path is `$CHOPI_WORKSPACE_SANDBOX_CONFIG` (quote the full path from your
-environment); it may not exist yet, for the user to create. It is a bash file that only adds
-to those arrays, e.g. `CHOPI_SAFEHOUSE_FLAGS=(--add-dirs-ro "$HOME/data")`;
-`CHOPI_SAFE_WRITE_TARGETS` can be set only in `config/sandbox.sh`.
+`CHOPI_SAFEHOUSE_FLAGS`, `CHOPI_EXTRA_ENV`, `CHOPI_GIT_CONFIG` and `CHOPI_SAFE_WRITE_TARGETS`
+are each set at two levels: in `config/sandbox.sh`, for every project, or in this repo's own
+sandbox config, which adds to them for this repo's sessions alone. Recommend this repo's own
+unless every project needs the grant. Its path is `$CHOPI_WORKSPACE_SANDBOX_CONFIG` (quote the
+full path from your environment); it may not exist yet, for the user to create. It is a bash file
+that only adds to those arrays, e.g. `CHOPI_SAFEHOUSE_FLAGS=(--add-dirs-ro "$HOME/data")`.
 
 ### Queueing a change to a safe write target
 
