@@ -791,6 +791,7 @@ reset_arrays() {
     CHOPI_SAFEHOUSE_FLAGS=(--enable xcode)
     CHOPI_EXTRA_ENV=(A=1)
     CHOPI_GIT_CONFIG=(gc.auto=0)
+    CHOPI_SAFE_WRITE_TARGETS=(/base/guidelines)
 }
 
 reset_arrays
@@ -804,6 +805,7 @@ echo "chatter on stdout"
 CHOPI_SAFEHOUSE_FLAGS=(--add-dirs-ro "/data/with space")
 CHOPI_EXTRA_ENV+=("MULTI=a
 b" "")
+CHOPI_SAFE_WRITE_TARGETS=(docs)
 SB
 load_workspace_sandbox_config "$ws_sb" 2>"$TMPDIR/ws-sb.err"; st=$?
 out="$(<"$TMPDIR/ws-sb.err")"
@@ -814,15 +816,16 @@ assert_eq "${CHOPI_SAFEHOUSE_FLAGS[0]}|${CHOPI_SAFEHOUSE_FLAGS[3]}" "--enable|/d
 assert_eq "${#CHOPI_EXTRA_ENV[@]}" 3 "  -> an empty item kept"
 assert_eq "${CHOPI_EXTRA_ENV[1]}" $'MULTI=a\nb' "  -> and one with a newline"
 assert_eq "${CHOPI_GIT_CONFIG[*]}" "gc.auto=0" "  -> an array it leaves alone unchanged"
+assert_eq "${CHOPI_SAFE_WRITE_TARGETS[*]}" "/base/guidelines docs" "  -> safe write targets added too"
 assert_contains "$out" "chatter on stdout" "  -> the file's own output passed on"
 
-printf 'CHOPI_NETWORK_CONFIG=/elsewhere\nCHOPI_SAFE_WRITE_TARGETS=(x)\n' >"$ws_sb"
+printf 'CHOPI_NETWORK_CONFIG=/elsewhere\nCHOPI_WORKTREE_SETUP=(x)\n' >"$ws_sb"
 reset_arrays
 out="$(load_workspace_sandbox_config "$ws_sb" 2>&1)"; st=$?
 assert_nonzero "$st" "a file setting another CHOPI_ variable -> refused"
 assert_contains "$out" "may only add to" "  -> saying so"
 assert_contains "$out" "CHOPI_NETWORK_CONFIG" "  -> naming it"
-assert_contains "$out" "CHOPI_SAFE_WRITE_TARGETS" "  -> each of them"
+assert_contains "$out" "CHOPI_WORKTREE_SETUP" "  -> each of them"
 
 printf 'unset CHOPI_EXTRA_ENV\n' >"$ws_sb"
 reset_arrays

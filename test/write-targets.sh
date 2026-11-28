@@ -518,6 +518,22 @@ queue="$(create_patch_queue "$work")"
 
 
 # ---------------------------------------------------------------------------
+echo "record_repo_config"
+# ---------------------------------------------------------------------------
+recorded=
+record_repo_config "$queue" "$TMPDIR/first-config"
+ln "$queue/REPO_CONFIG" "$TMPDIR/repo-config-alias"
+record_repo_config "$queue" "$TMPDIR/second-config"
+read_record recorded "$queue" REPO_CONFIG
+assert_eq "$recorded" "$TMPDIR/second-config" "a launch records its repo's config dir afresh"
+read_record recorded "$TMPDIR" repo-config-alias
+assert_eq "$recorded" "$TMPDIR/first-config" "  -> replacing the record, not writing through another hard link to it"
+assert_eq "$(/usr/bin/stat -f '%l' "$queue/REPO_CONFIG")" 1 "  -> which leaves it with no other"
+assert_eq "$(find "$queue" -maxdepth 1 -name 'REPO_CONFIG.*')" "" "  -> and no temp file behind"
+rm "$TMPDIR/repo-config-alias"
+
+
+# ---------------------------------------------------------------------------
 echo "write_patch_queue_profile"
 # ---------------------------------------------------------------------------
 profile_path="$TMPDIR/queue.sb"
@@ -546,6 +562,8 @@ assert_rule_order "$profile_path" \
     "  -> after the grant, which leaves the patches inside it writable"
 assert_not_contains "$profile" '(deny file-write* (literal "'"$queue"'"))' \
     "  -> the queue itself doesn't have a write grant, so it doesn't need a similar deny"
+assert_contains "$profile" '(deny file-write* (literal "'"$queue"'/REPO_CONFIG"))' \
+    "the queue's REPO_CONFIG record is denied write, against a broader grant covering the queue"
 
 assert_contains "$profile" '(allow file-read-metadata (literal "'"$CHOPI_PATCH_QUEUE_ROOT"'"))' \
     "  -> but does need stat"

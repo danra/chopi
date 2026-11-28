@@ -187,8 +187,7 @@ main() {
     # missing; the proxy's may be made mid-session, while the sandbox's takes effect as a session
     # starts, as the base one does.
     local ws_config_dir ws_sandbox ws_network
-    { set_workspace_config_paths "$run_dir" && refuse_legacy_network_files "$ws_config_dir" \
-        && load_workspace_sandbox_config "$ws_sandbox"; } \
+    { set_workspace_config_paths "$run_dir" && load_workspace_config "$ws_config_dir"; } \
         || { echo "chopi: refusing to run" >&2; return 1; }
     preflight_proxy_config_links "$CHOPI_NETWORK_CONFIG" "$ws_network" || return $?
 
@@ -204,7 +203,8 @@ main() {
     # contains it under CHOPI_ALLOW_SAFE_WRITE_TARGET, drops out, and all dropping out
     # leaves no queue to set up.
     if [ "${#CHOPI_WRITE_TARGET_PATHS[@]}" -gt 0 ]; then
-        queue_dir="$(create_patch_queue "$run_dir")" \
+        { queue_dir="$(create_patch_queue "$run_dir")" \
+            && record_repo_config "$queue_dir" "$ws_config_dir"; } \
             || { echo "chopi: refusing to run" >&2; return 1; }
         local queue_profile
         queue_profile="$(new_profile patch-queue write_patch_queue_profile "$queue_dir")" || return 1

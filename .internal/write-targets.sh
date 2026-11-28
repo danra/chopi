@@ -221,6 +221,39 @@ validate_write_targets_on_missing() {
     CHOPI_WRITE_TARGET_PATHS=("${paths[@]+"${paths[@]}"}")
 }
 
+# Refuse RECORD, the queue record described as LABEL, if it is a symlink or other than a regular
+# file, telling how to REPAIR it.
+#
+# usage: refuse_irregular_record RECORD LABEL REPAIR
+refuse_irregular_record() {
+    arity 3
+    local record="$1"
+    if [ -L "$record" ] || { [ -e "$record" ] && [ ! -f "$record" ]; }; then
+        echo "chopi: refusing the $2 record at '$record': it is not a regular file, and" >&2
+        echo "       nothing chopi grants can cause that. To repair, $3." >&2
+        return 1
+    fi
+}
+
+# Write VALUE as the NAME record in DIR.
+#
+# Written aside and renamed into place, not rewritten in place: another hard link to an old record,
+# which the profile's deny on it can't see, keeps the old one, neither overwritten by the new one
+# nor a way to change it.
+#
+# usage: write_record DIR NAME VALUE
+write_record() {
+    arity 3
+    local record="$1/$2" tmp
+    tmp="$(mktemp "$record.XXXXXX")" \
+        || { echo "chopi: cannot create a temp file for the $2 record at '$record'" >&2; return 1; }
+    if ! printf '%s\0' "$3" > "$tmp" || ! mv -f "$tmp" "$record"; then
+        rm -f "$tmp"
+        echo "chopi: cannot write the $2 record at '$record'" >&2
+        return 1
+    fi
+}
+
 # Create queue or slot dir $1 holding its $2 (WORKSPACE/TARGET) record naming path $3, or check
 # the record of one already there.
 ensure_recorded_dir() {
@@ -230,9 +263,8 @@ ensure_recorded_dir() {
 
     # Create the dir if doesn't already exist, along with its record
     if mkdir "$dir" 2>/dev/null; then
-        printf '%s\0' "$path" > "$record" \
-            || { echo "chopi: cannot write the $name record at '$record'" >&2; return 1; }
-        return 0
+        write_record "$dir" "$name" "$path"
+        return
     fi
 
     if [ -L "$dir" ]; then
@@ -245,11 +277,7 @@ ensure_recorded_dir() {
         return 1
     fi
 
-    if [ -L "$record" ] || { [ -e "$record" ] && [ ! -f "$record" ]; }; then
-        echo "chopi: refusing the $name record at '$record': it is not a regular file, and" >&2
-        echo "       nothing chopi grants can cause that. To repair, delete the directory it sits in." >&2
-        return 1
-    fi
+    refuse_irregular_record "$record" "$name" "delete the directory it sits in" || return 1
     if [ ! -f "$record" ]; then
         echo "chopi: '$dir' has no $name record, and nothing chopi grants can remove one." >&2
         echo "       To repair, delete that directory." >&2
@@ -353,6 +381,33 @@ clear_retired_slots() {
     return 1
 }
 
+# Record CONFIG_DIR, the own config dir of the repo the session of QUEUE runs in, as its
+# REPO_CONFIG, for chopi-review to take the repo's own targets from, even once the workspace is
+# gone. Rewritten on every launch, it names the repo of the queue's latest session. Unlike
+# WORKSPACE, nothing in a name checks it: it rests on the profile, which leaves the queue's own dir
+# read-only in the sandbox and denies writing the record even where a broader grant covers it.
+# That deny can't see another hard link to the record, so chopi-review refuses a record with one.
+#
+# usage: record_repo_config QUEUE CONFIG_DIR
+record_repo_config() {
+    arity 2
+    refuse_irregular_record "$1/REPO_CONFIG" REPO_CONFIG "delete it" \
+        && write_record "$1" REPO_CONFIG "$2"
+}
+
+# Set VAR to the NAME record in DIR, or to nothing when it is missing, not a regular file, or
+# unreadable.
+#
+# usage: read_record VAR DIR NAME
+read_record() {
+    arity 3
+    local _rr_record="$2/$3" _rr_line=
+    if [ -f "$_rr_record" ] && [ ! -L "$_rr_record" ]; then
+        IFS= read -r -d '' _rr_line < "$_rr_record" || _rr_line=
+    fi
+    printf -v "$1" '%s' "$_rr_line"
+}
+
 # Print the path recorded in WORKSPACE/TARGET, file $2 of queue or slot directory $1,
 # or nothing when there is no record or it doesn't belong to that directory.
 #
@@ -366,9 +421,8 @@ clear_retired_slots() {
 verified_record() {
     arity 2
     local dir="$1" name="$2"
-    local record="$dir/$name" line
-    [ -r "$record" ] || return 0
-    IFS= read -r -d '' line < "$record" || return 0
+    local line
+    read_record line "$dir" "$name"
     [ -n "$line" ] || return 0
 
     local recorded_id expected_id
@@ -401,6 +455,9 @@ write_patch_queue_profile() {
             rule 'allow file-write*' subpath "$slot"
             rule 'deny file-write*' literal "$slot/TARGET"
         done
+        # See record_repo_config. A broader grant still covers other queues' records:
+        # chopi-review's own checks of a record bound what one changed there can name.
+        rule 'deny file-write*' literal "$queue_dir/REPO_CONFIG"
         pin_ancestries "$queue_dir" "${slots[@]+"${slots[@]}"}"
 
         echo ";; chopi: stat-only on the queue's dir chain below HOME"

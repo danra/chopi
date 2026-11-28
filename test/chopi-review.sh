@@ -9,22 +9,23 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-. "$repo/.internal/util.sh"
-. "$repo/test/lib.sh"
-
-header "test/chopi-review.sh -- unit tests for reviewing and applying queued patches"
 
 TMPDIR="$(mktemp -d)"; export TMPDIR
 TMPDIR="$(cd "$TMPDIR" && pwd -P)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
-# The queue root is $HOME-derived, so point HOME into the temp dir before sourcing the lib: the
-# suite's own calls and the command under test then resolve the same root, and never the
-# developer's own.
+# The queue root and the repos' own config dirs are $HOME-derived, so point HOME into the temp dir,
+# with no CHOPI_RUN_DIR to move them, before sourcing the lib: the suite's own calls and the command
+# under test then resolve the same dirs, and never the developer's own.
 home="$TMPDIR/home"
 mkdir -p "$home"
 HOME="$home"; export HOME
+unset CHOPI_RUN_DIR
 . "$repo/.internal/write-targets.sh"
+. "$repo/.internal/preflight.sh"
+. "$repo/test/lib.sh"
+
+header "test/chopi-review.sh -- unit tests for reviewing and applying queued patches"
 
 target="$TMPDIR/guidelines"
 config="$TMPDIR/config.sh"
@@ -41,6 +42,14 @@ write_config() {
 }
 write_config "$config" "$target"
 
+# Write the own sandbox config of repo $1, whose safe write targets are the remaining arguments.
+write_repo_config() {
+    local dir
+    dir="$(workspace_config_dir "$1")"; shift
+    mkdir -p "$dir"
+    write_config "$dir/$WORKSPACE_SANDBOX_CONFIG" "$@"
+}
+
 # The workspace whose queue the patches land in.
 work="$TMPDIR/work"
 make_repo "$work"
@@ -56,7 +65,10 @@ build_queue() {
     # shellcheck source=/dev/null  # can't follow a path each case builds at runtime
     . "$cfg"
     validate_write_targets "$workspace" chopi || echo "BUG: this case's config does not validate" >&2
-    create_patch_queue "$workspace"
+    local queue
+    queue="$(create_patch_queue "$workspace")" \
+        && record_repo_config "$queue" "$(resolve_workspace_config_dir "$workspace")" \
+        && printf '%s' "$queue"
 }
 
 # Rebuild the target repo and an empty queue, so each case starts from the same state.
@@ -1006,9 +1018,104 @@ reset_fixture
 out="$(under_pty "$repo/bin/chopi-review" --config "$config" < /dev/null)"
 assert_contains     "$out" "nothing pending" "an empty queue says so"
 
+# ---------------------------------------------------------------------------
+echo "a repo's own safe write targets"
+# ---------------------------------------------------------------------------
+reset_fixture
+notes="$second"
+write_repo_config "$work" "$notes"
+
+# The queues chopi builds for sessions with the target: one of the workspace whose repo adds it,
+# one of a workspace whose repo doesn't, and so had no such session.
 write_config "$TMPDIR/no-targets.sh"
 out="$(review_with "$TMPDIR/no-targets.sh")"
-assert_contains "$out" "no safe write targets configured" "with the feature unconfigured it says so instead of nothing"
+assert_contains "$out" "no safe write targets in $TMPDIR/no-targets.sh" \
+    "with no base targets and nothing pending it says where targets go"
+assert_contains "$out" "a repo's own sandbox.sh" "  -> a repo's own config included"
+
+write_config "$TMPDIR/with-notes.sh" "$notes"
+work_queue="$(build_queue "$work" "$TMPDIR/with-notes.sh")"
+work_slot="$(slot_dir "$work_queue" "$notes")"
+queue_patch_into "own target" "$work_slot" "Note this." Notes.md "$notes"
+other="$TMPDIR/unconfigured-work"
+make_repo "$other"
+other_queue="$(build_queue "$other" "$TMPDIR/with-notes.sh")"
+other_slot="$(slot_dir "$other_queue" "$notes")"
+queue_patch_into "not its target" "$other_slot" "Not this." Notes.md "$notes"
+
+out="$(review_with "$TMPDIR/no-targets.sh" a)"
+assert_eq "$(git -C "$notes" log --format='%s' -1)" "own target" \
+    "a target that the workspace's repo adds takes its patches, with none in the base config"
+assert_not_contains "$(cat "$notes/Notes.md")" "Not this." \
+    "  -> but no other workspace's patches for it"
+assert_contains "$out" "$notes is no longer a safe write target" "  -> saying so"
+assert_present "$other_slot/not its target.patch" "  -> and leaving them queued"
+
+printf 'false\n' > "$(workspace_config_dir "$work")/$WORKSPACE_SANDBOX_CONFIG"
+queue_patch_into "broken config" "$work_slot" "Wait for this." Notes.md "$notes"
+out="$(review_with "$TMPDIR/no-targets.sh" a)"
+assert_contains "$out" "could not load this repo's own sandbox config" \
+    "a repo's own config that fails to load refuses its workspace's queue"
+assert_contains "$out" "could not load the own config of the repo at '$work'" "  -> naming the workspace"
+assert_not_contains "$out" "invalid safe write targets" "  -> not blaming the targets"
+assert_present "$work_slot/broken config.patch" "  -> leaving its patches queued"
+
+# A removed linked worktree leaves its repo, and so the repo's own targets.
+reset_fixture
+main_repo="$TMPDIR/main-repo"
+make_repo "$main_repo"
+write_repo_config "$main_repo" "$notes"
+linked_work="$TMPDIR/linked-work"
+git -C "$main_repo" worktree add -q "$linked_work"
+linked_slot="$(slot_dir "$(build_queue "$linked_work" "$TMPDIR/with-notes.sh")" "$notes")"
+queue_patch_into "from a removed worktree" "$linked_slot" "From a worktree." Notes.md "$notes"
+git -C "$main_repo" worktree remove "$linked_work"
+review_with "$TMPDIR/no-targets.sh" a >/dev/null
+assert_eq "$(git -C "$notes" log --format='%s' -1)" "from a removed worktree" \
+    "a removed worktree's patches for its repo's own target apply"
+
+# A queue from before chopi recorded its repo's config takes only the base config's targets.
+reset_fixture
+queue_patch_into "unrecorded" "$slot" "From an old queue." Guidelines.md "$target"
+rm "$queue/REPO_CONFIG"
+out="$(review_with "$config" a)"
+assert_contains "$out" "records no repo config" "a queue with no repo config record is noted"
+assert_eq "$(target_log)" "unrecorded" "  -> and its patches for the base config's targets still apply"
+
+# A removed nested repo leaves its dir inside the repo around it, whose own targets were never its.
+outer="$TMPDIR/outer"
+make_repo "$outer"
+write_repo_config "$outer" "$notes"
+nested="$outer/nested"
+make_repo "$nested"
+nested_slot="$(slot_dir "$(build_queue "$nested" "$TMPDIR/with-notes.sh")" "$notes")"
+queue_patch_into "from a removed nested repo" "$nested_slot" "Not from here." Notes.md "$notes"
+rm -rf "$nested/.git"
+review_with "$TMPDIR/no-targets.sh" a >/dev/null
+assert_not_contains "$(cat "$notes/Notes.md")" "Not from here." \
+    "a removed nested repo's patches take no targets from the repo around it"
+assert_present "$nested_slot/from a removed nested repo.patch" "  -> but stay queued"
+
+# A REPO_CONFIG record a sandboxed command may have changed names no config to run on the host.
+reset_fixture
+write_repo_config "$work" "$notes"
+work_queue="$(build_queue "$work" "$TMPDIR/with-notes.sh")"
+work_slot="$(slot_dir "$work_queue" "$notes")"
+queue_patch_into "through a link" "$work_slot" "Via a link." Notes.md "$notes"
+ln "$work_queue/REPO_CONFIG" "$work_slot/alias"
+out="$(review_with "$TMPDIR/no-targets.sh" a)"
+assert_contains "$out" "has other hard links" "a REPO_CONFIG record with other hard links is refused"
+assert_present "$work_slot/through a link.patch" "  -> leaving the workspace's patches queued"
+rm "$work_slot/alias"
+
+elsewhere="$TMPDIR/elsewhere-config"
+mkdir -p "$elsewhere"
+write_config "$elsewhere/$WORKSPACE_SANDBOX_CONFIG" "$notes"
+record_repo_config "$work_queue" "$elsewhere"
+out="$(review_with "$TMPDIR/no-targets.sh" a)"
+assert_contains "$out" "out of $home/.chopi/config" \
+    "a REPO_CONFIG record naming a dir out of the proxy config dir is refused"
+assert_present "$work_slot/through a link.patch" "  -> leaving the workspace's patches queued"
 
 
 # ---------------------------------------------------------------------------
