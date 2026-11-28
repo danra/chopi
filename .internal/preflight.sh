@@ -269,6 +269,15 @@ resolve_workspace_config_dir() {
     printf '%s' "$resolved"
 }
 
+# Add what the repo's own sandbox config in CONFIG_DIR adds to the sandbox config arrays, refusing a
+# config dir that still holds the files the network config replaced.
+#
+# usage: load_workspace_config CONFIG_DIR
+load_workspace_config() {
+    arity 1
+    refuse_legacy_network_files "$1" && load_workspace_sandbox_config "$1/$WORKSPACE_SANDBOX_CONFIG"
+}
+
 # The sandbox config arrays a workspace's own sandbox config may add to.
 WORKSPACE_SANDBOX_ARRAYS=(CHOPI_SAFEHOUSE_FLAGS CHOPI_EXTRA_ENV CHOPI_GIT_CONFIG)
 
