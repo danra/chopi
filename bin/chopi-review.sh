@@ -692,6 +692,10 @@ main() {
         return 0
     fi
 
+    # A launch refuses a queue root that resolves elsewhere, its profile's rules naming the root as
+    # chopi spells it, so the review refuses one too, to read only the queues those rules guard.
+    validate_queue_root || return 1
+
     # One workspace queue with --queue, which is how chopi scopes the offer it makes when a session
     # exits: the patches counted in the offer are then the patches put to the reviewer. Every
     # workspace's otherwise, since a review asked for by hand is not asking about any one session.
