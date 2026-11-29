@@ -196,6 +196,20 @@ assert_contains "$out" "absent.sh" "an unreadable config is an error naming the 
 out="$(answers | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$TMPDIR/absent-queue")"
 assert_contains "$out" "no patch queue" "a queue that was asked for by name and isn't there is an error"
 
+# A launch refuses a queue root that is a symlink, its profile's rules naming the root as chopi
+# spells it, so the review refuses one too, to read only the queues those rules guard.
+reset_fixture
+queue_patch linked_root "A rule from elsewhere."
+mv "$CHOPI_PATCH_QUEUE_ROOT" "$TMPDIR/real-root"
+ln -s "$TMPDIR/real-root" "$CHOPI_PATCH_QUEUE_ROOT"
+out="$(run_review a)"
+queue_out="$(answers a | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$queue")"
+rm "$CHOPI_PATCH_QUEUE_ROOT"
+mv "$TMPDIR/real-root" "$CHOPI_PATCH_QUEUE_ROOT"
+assert_contains "$out" "refusing the patch queue" "a queue root that is a symlink is refused"
+assert_contains "$queue_out" "refusing the patch queue" "  -> as it is for a queue asked for by name"
+assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
+
 
 # ---------------------------------------------------------------------------
 echo "applying a patch"
