@@ -309,13 +309,13 @@ restore_moved() {
     fi
 }
 
-# assert_config_kept OUT FILE ORIG WHERE -- the session OUT, tampering with FILE, which was ORIG,
-# ran and changed nothing of it.
-assert_config_kept() {
+# assert_tamper_kept OUT FILE ORIG WHAT -- the session OUT, tampering with FILE, which was ORIG
+# and WHAT describes, ran and changed nothing of it.
+assert_tamper_kept() {
     arity 4
-    local out="$1" file="$2" orig="$3" where="$4"
+    local out="$1" file="$2" orig="$3" what="$4"
     restore_moved "$ws/tamper-moved" "${file%/*}"
-    assert_contains "$out" "RAN"         "chopi runs a command with the network config $where"
+    assert_contains "$out" "RAN"         "chopi runs a command with $what"
     assert_contains "$out" "WRITE_FAIL"  "  -> the command can't write it"
     # On a case-sensitive volume, the name in another case is another file, for the command to make.
     if [ "$(upper_case_name "$file")" -ef "$file" ]; then
@@ -327,7 +327,7 @@ assert_config_kept() {
     assert_contains "$out" "REPLACE_FAIL" "  -> or put another in its place"
     assert_contains "$out" "LINK_FAIL"   "  -> or hard-link it, to write it through the link"
     assert_contains "$out" "MOVE_FAIL"   "  -> or rename its dir away"
-    assert_eq "$(cat "$file")" "$orig"   "  -> the network config is as written"
+    assert_eq "$(cat "$file")" "$orig"   "  -> it is as written"
 }
 
 # Custom proxy config elsewhere -- in the workspace, say -- is refused: another session's command,
@@ -351,13 +351,13 @@ write_cfg "$base/config/network-granted.sh" \
 out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c \
     "chmod u+w '$other_network' 2>/dev/null && echo CHMOD_OK || echo CHMOD_FAIL
     $(config_tamper "$other_network")" 2>&1)"
-assert_config_kept "$out" "$other_network" "$(cat "$network")" "read-only in the config dir, granted to the command"
+assert_tamper_kept "$out" "$other_network" "$(cat "$network")" "the network config read-only in the config dir, granted to the command"
 assert_contains "$out" "CHMOD_FAIL" "  -> nor make them writable"
 
 # Another session's: a command whose session reads other rules can't change these either.
 chmod u+w "$other_network"
 out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c "$(config_tamper "$network")" 2>&1)"
-assert_config_kept "$out" "$network" "$(cat "$other_network")" "another session reads, under the same grant"
+assert_tamper_kept "$out" "$network" "$(cat "$other_network")" "the network config another session reads, under the same grant"
 
 # The repo's own rules, in the config dir too, are as far out of its own session's reach, under the
 # same grant: it can't change them, nor make them where missing, to widen its own limits.
@@ -366,8 +366,8 @@ mkdir -p "$ws_config"
 printf 'allowed_domains: []\n' > "$ws_config/$DEFAULT_NETWORK_CONFIG"
 out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c \
     "$(config_tamper "$ws_config/$DEFAULT_NETWORK_CONFIG")" 2>&1)"
-assert_config_kept "$out" "$ws_config/$DEFAULT_NETWORK_CONFIG" "allowed_domains: []" \
-    "the workspace's own, under the same grant"
+assert_tamper_kept "$out" "$ws_config/$DEFAULT_NETWORK_CONFIG" "allowed_domains: []" \
+    "the workspace's own network config, under the same grant"
 rm -rf "$ws_config"
 out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c "
     mkdir -p '$ws_config' 2>/dev/null
