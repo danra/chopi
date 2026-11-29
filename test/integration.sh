@@ -797,6 +797,61 @@ out="$(chopi_in "$swt_linked" "$cfg_swt_linked" /bin/sh -c \
 assert_contains "$out" "DIRECT_WRITE_FAIL" \
     "a target inside a linked worktree stays denied write, though the worktree isolation grants the worktree"
 
+# A session with no safe write targets has no queue of its own, but the next review of another
+# workspace's queue would still offer a patch it planted there, so even under a grant covering
+# the queue root, every queue must stay unwritable to it.
+cfg_queue_root="$base/config/sandbox-queue-root.sh"
+write_cfg "$cfg_queue_root" "CHOPI_SAFEHOUSE_FLAGS+=( --add-dirs '$CHOPI_REAL_HOME/.chopi' )"
+swt_patch_orig="$(cat "$swt_patch")"
+# Moving the queues away goes last, and is undone should it work, so a regression there fails
+# only its own check. They move into the workspace, writable to the session, so that only the pin
+# on their source can deny it.
+chopi_moved="$ws/chopi-moved"
+out="$(chopi_cfg "$cfg_queue_root" /bin/sh -c "
+    (echo x > '$swt_slot/planted.patch') 2>/dev/null && echo PLANT_OK || echo PLANT_FAIL
+    $(config_tamper "$swt_patch")
+    mv '$CHOPI_REAL_HOME/.chopi' '$chopi_moved' 2>/dev/null && echo ROOT_MOVE_OK || echo ROOT_MOVE_FAIL
+" 2>/dev/null)"
+[ -e "$chopi_moved" ] && mv "$chopi_moved" "$CHOPI_REAL_HOME/.chopi"
+assert_tamper_kept "$out" "$swt_patch" "$swt_patch_orig" \
+    "another workspace's pending patch, without safe write targets, under a grant covering the queues"
+assert_contains "$out" "PLANT_FAIL"     "  -> nor plant another patch in its queue"
+assert_contains "$out" "ROOT_MOVE_FAIL" "  -> nor move the queues out from under the deny"
+
+# That deny names the queue root as spelled, which Seatbelt matches only if no symlink resolves it
+# elsewhere, so a session refuses such a root even without a queue of its own.
+mv "$CHOPI_PATCH_QUEUE_ROOT" "$CHOPI_PATCH_QUEUE_ROOT.real"
+ln -s "$CHOPI_PATCH_QUEUE_ROOT.real" "$CHOPI_PATCH_QUEUE_ROOT"
+out="$(chopi_cfg "$cfg_queue_root" /bin/sh -c "echo RAN" 2>&1)"
+rm "$CHOPI_PATCH_QUEUE_ROOT"
+mv "$CHOPI_PATCH_QUEUE_ROOT.real" "$CHOPI_PATCH_QUEUE_ROOT"
+assert_not_contains "$out" "RAN" "a session without safe write targets refuses a queue root that is a symlink"
+assert_contains "$out" "refusing the patch queue" "  -> saying so"
+
+# Nor does Seatbelt match a root spelled in another case on disk, which a case-insensitive volume
+# (macOS's default) finds all the same.
+queue_root_upper="$(upper_case_name "$CHOPI_PATCH_QUEUE_ROOT")"
+if [ "$queue_root_upper" -ef "$CHOPI_PATCH_QUEUE_ROOT" ]; then
+    rename_case "$CHOPI_PATCH_QUEUE_ROOT" "$queue_root_upper"
+    out="$(chopi_cfg "$cfg_queue_root" /bin/sh -c "echo RAN" 2>&1)"
+    rename_case "$queue_root_upper" "$CHOPI_PATCH_QUEUE_ROOT"
+    assert_not_contains "$out" "RAN" "a session refuses a queue root spelled in another case on disk"
+    assert_contains "$out" "refusing the patch queue" "  -> saying so"
+
+    # Nor one yet to be made, which a session would make in another case of its name, for the next
+    # review to find all the same.
+    mv "$CHOPI_PATCH_QUEUE_ROOT" "$base/patch-queue-aside"
+    out="$(chopi_cfg "$cfg_queue_root" /bin/sh -c \
+        "mkdir -p '$queue_root_upper/planted' 2>/dev/null && echo PLANT_OK || echo PLANT_FAIL" 2>/dev/null)"
+    root_on_disk="$(ls "${CHOPI_PATCH_QUEUE_ROOT%/*}")"
+    case "$CHOPI_PATCH_QUEUE_ROOT" in "$base"/*) rm -rf -- "$CHOPI_PATCH_QUEUE_ROOT" ;; esac
+    mv "$base/patch-queue-aside" "$CHOPI_PATCH_QUEUE_ROOT"
+    assert_contains "$out" "PLANT_FAIL" "a session can't make a queue root yet to be made, in another case of its name"
+    assert_contains "$root_on_disk" "patch-queue" "  -> as chopi makes it first, as it spells it"
+else
+    echo "case-sensitive volume -- skipping the queue root's case-on-disk test"
+fi
+
 # The queue's stat-only chain stops below the canonical HOME, leaving HOME itself to safehouse:
 # that holds only while safehouse grants metadata on HOME as resolved, not as spelled.
 ln -s "$base/home" "$base/home-link"
