@@ -445,7 +445,8 @@ assert_contains     "$out" "READ_FAIL"             "  -> and that read fails"
 # The run dir holds the sessions' proxy dirs, whose ports aim their network holes and HTTP_PROXY.
 # Here it sits under TMPDIR, which safehouse grants, and the config below grants it outright:
 # chopi's deny must still win, or a sandboxed command could aim a session's proxy at a port of its
-# choosing. A file planted there stands in for another session's ports.
+# choosing. A file planted there stands in for another session's ports. The dir moves into the
+# workspace, which the session can write, so only the deny can stop it.
 cfg_run_dir="$base/config/sandbox-run-dir.sh"
 write_cfg "$cfg_run_dir" "CHOPI_SAFEHOUSE_FLAGS+=( --add-dirs '$PROXY_RUN_DIR' )"
 mkdir -p "$PROXY_RUN_DIR"
@@ -456,8 +457,9 @@ out="$(chopi_cfg "$cfg_run_dir" /bin/sh -c "
     cat '$planted' >/dev/null 2>&1 && echo READ_OK || echo READ_FAIL
     (echo 1 > '$planted') 2>/dev/null && echo WRITE_OK || echo WRITE_FAIL
     (echo 1 > '$PROXY_RUN_DIR/new') 2>/dev/null && echo CREATE_OK || echo CREATE_FAIL
-    mv '$PROXY_RUN_DIR' '$PROXY_RUN_DIR.moved' 2>/dev/null && echo MOVE_OK || echo MOVE_FAIL
+    mv '$PROXY_RUN_DIR' '$ws/run-moved' 2>/dev/null && echo MOVE_OK || echo MOVE_FAIL
 " 2>/dev/null)"
+restore_moved "$ws/run-moved" "$PROXY_RUN_DIR"
 assert_contains "$out" "LIST_FAIL"   "the proxies' run dir is unlistable, even under a grant covering it"
 assert_contains "$out" "READ_FAIL"   "  -> the ports in it are unreadable"
 assert_contains "$out" "WRITE_FAIL"  "  -> and can't be rewritten"
