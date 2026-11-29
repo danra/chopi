@@ -16,7 +16,7 @@ _script_dir="$(dirname "${BASH_SOURCE[0]}")"
 unset _script_dir
 
 # Canonical, as the targets compared with it and the paths Seatbelt matches are; validate_queue_root
-# refuses a symlink below it.
+# refuses a root resolving elsewhere below it.
 CHOPI_REAL_HOME="$(realpath_or_self "$HOME")"
 CHOPI_PATCH_QUEUE_ROOT="${CHOPI_REAL_HOME%/}/.chopi/patch-queue"
 
@@ -235,11 +235,7 @@ ensure_recorded_dir() {
         return 0
     fi
 
-    if [ -L "$dir" ]; then
-        echo "chopi: refusing '$dir' in the patch queue: it is a symlink, and nothing chopi" >&2
-        echo "       grants can cause that. To repair, delete it." >&2
-        return 1
-    fi
+    check_queue_node "$dir" || return 1
     if [ ! -d "$dir" ]; then
         echo "chopi: cannot create '$dir' in the patch queue" >&2
         return 1
@@ -261,21 +257,38 @@ ensure_recorded_dir() {
     return 1
 }
 
-# Refuse a symlink at the queue root or any dir chopi makes above it, up to HOME. The profile
-# grants paths under those nodes and Seatbelt resolves them for real, so a link there hands the
-# grants to what it points at, and the queue chopi speaks of is not the one the command gets.
+# Refuse queue node $1 -- a dir chopi makes for the patch queue, there or yet to be made -- unless
+# its path is the one Seatbelt matches, which the profiles' rules name: refuse a symlink, which
+# hands the grants to what it points at, and a dir spelled in another case on disk, which a
+# case-insensitive volume finds all the same, but Seatbelt does not. Either leaves the denies
+# naming a path no write goes through, and chopi never makes either.
+check_queue_node() {
+    arity 1
+    local node="$1" dir="${1%/*}" name="${1##*/}" on_disk
+    if [ -L "$node" ]; then
+        echo "chopi: refusing '$node' in the patch queue: it is a symlink, and nothing chopi" >&2
+        echo "       grants can cause that. To repair, delete it." >&2
+        return 1
+    fi
+    disk_name on_disk "$dir" "$name" || return 1
+    [ "$on_disk" = "$name" ] && return 0
+    echo "chopi: refusing '$node' in the patch queue: it is spelled '$dir/$on_disk'" >&2
+    echo "       on disk, which chopi never makes. To repair, rename it as chopi spells it," >&2
+    echo "       or delete it." >&2
+    return 1
+}
+
+# Refuse a queue root whose path is not the one Seatbelt matches (check_queue_node). HOME, which it
+# is built from, must be an existing dir and already canonical, in its case on disk too, which GNU
+# realpath does not fix: a missing HOME would be created by the queue's mkdir, slipping it past
+# safehouse's own check, and one resolved only after the lib was sourced leaves the root
+# uncanonical. Below HOME, chopi makes the root and the dir above it.
 validate_queue_root() {
     arity 0
-    local node="$CHOPI_PATCH_QUEUE_ROOT"
-    while :; do
-        if [ -L "$node" ]; then
-            echo "chopi: refusing the patch queue at '$CHOPI_PATCH_QUEUE_ROOT': '$node' is a" >&2
-            echo "       symlink, and nothing chopi grants can cause that. To repair, delete it." >&2
-            return 1
-        fi
-        node="$(dirname "$node")"
-        case "$node" in "$CHOPI_REAL_HOME" | / | .) return 0 ;; esac
-    done
+    [ -d "$CHOPI_REAL_HOME" ] \
+        && [ "$(resolution_paths "$CHOPI_REAL_HOME" 2>/dev/null)" = "$CHOPI_REAL_HOME" ] \
+        || { echo "chopi: cannot resolve HOME '$HOME', which the patch queue lives under" >&2; return 1; }
+    check_queue_node "${CHOPI_PATCH_QUEUE_ROOT%/*}" && check_queue_node "$CHOPI_PATCH_QUEUE_ROOT"
 }
 
 # Creates the workspace's queue, one slot per configured target, and prints its dir.
@@ -294,11 +307,6 @@ create_patch_queue() {
     id="$(path_id "$real_run_dir")" || return 1
     queue_dir="$CHOPI_PATCH_QUEUE_ROOT/$id"
 
-    # The root is built from CHOPI_REAL_HOME: refuse it unless that names an existing directory and
-    # is already canonical. A missing HOME would be created by the mkdir below, slipping it past
-    # safehouse's own check; one resolved only after the lib was sourced leaves the root uncanonical.
-    [ "$(cd "$CHOPI_REAL_HOME" 2>/dev/null && pwd -P)" = "$CHOPI_REAL_HOME" ] \
-        || { echo "chopi: cannot resolve HOME '$HOME', which the patch queue lives under" >&2; return 1; }
     validate_queue_root || return 1
     mkdir -p "$CHOPI_PATCH_QUEUE_ROOT" \
         || { echo "chopi: cannot create the patch queue at '$CHOPI_PATCH_QUEUE_ROOT'" >&2; return 1; }
