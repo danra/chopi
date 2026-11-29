@@ -295,9 +295,11 @@ create_patch_queue() {
     queue_dir="$CHOPI_PATCH_QUEUE_ROOT/$id"
 
     # The root is built from CHOPI_REAL_HOME: refuse it unless that names an existing directory and
-    # is already canonical. A missing HOME would be created by the mkdir below, slipping it past
-    # safehouse's own check; one resolved only after the lib was sourced leaves the root uncanonical.
-    [ "$(cd "$CHOPI_REAL_HOME" 2>/dev/null && pwd -P)" = "$CHOPI_REAL_HOME" ] \
+    # is already canonical, in its case on disk too, which GNU realpath does not fix. A missing HOME
+    # would be created by the mkdir below, slipping it past safehouse's own check; one resolved only
+    # after the lib was sourced leaves the root uncanonical.
+    [ -d "$CHOPI_REAL_HOME" ] \
+        && [ "$(resolution_paths "$CHOPI_REAL_HOME" 2>/dev/null)" = "$CHOPI_REAL_HOME" ] \
         || { echo "chopi: cannot resolve HOME '$HOME', which the patch queue lives under" >&2; return 1; }
     validate_queue_root || return 1
     mkdir -p "$CHOPI_PATCH_QUEUE_ROOT" \
