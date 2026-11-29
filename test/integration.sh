@@ -282,7 +282,8 @@ upper_case_name() {
 
 # config_tamper FILE -- what a sandboxed command manages of every way of changing FILE: writing it,
 # removing it, putting another in its place, by a rename or a link, or by a name differing only in
-# case, and renaming its dir away, to put another in its place. Each says _OK or _FAIL.
+# case, and renaming its dir away, to put another in its place. Each says _OK or _FAIL. The dir
+# moves into the workspace, which the session can write, so only a deny on the dir can stop it.
 config_tamper() {
     arity 1
     local file="$1" dir="${1%/*}" upper
@@ -294,8 +295,24 @@ config_tamper() {
     echo 1 > '$dir/other' 2>/dev/null
     mv -f '$dir/other' '$file' 2>/dev/null && echo REPLACE_OK || echo REPLACE_FAIL
     ln '$file' '$dir/link' 2>/dev/null && echo LINK_OK || echo LINK_FAIL
-    mv '$dir' '$dir.moved' 2>/dev/null && echo MOVE_OK || echo MOVE_FAIL
+    mv '$dir' '$ws/tamper-moved' 2>/dev/null && echo MOVE_OK || echo MOVE_FAIL
     echo RAN"
+}
+
+# restore_moved MOVED DIR -- moves DIR back from MOVED, in the workspace, where a sandboxed command
+# moved it, so a regression fails only the check that moved it. If DIR was made anew meanwhile,
+# MOVED is removed instead, so the next check's move doesn't land inside it.
+restore_moved() {
+    arity 2
+    local moved="$1" dir="$2"
+    [ -e "$moved" ] || return 0
+    case "$moved" in "$ws"/?*) ;; *) bad "  -> $moved is outside the workspace"; return ;; esac
+    if [ -e "$dir" ]; then
+        bad "  -> $dir, moved to $moved, was replaced"
+        rm -rf "$moved"
+    else
+        mv "$moved" "$dir" || bad "  -> $dir, moved to $moved, could not be moved back"
+    fi
 }
 
 # assert_config_kept OUT FILE ORIG WHERE -- the session OUT, tampering with FILE, which was ORIG,
@@ -303,6 +320,7 @@ config_tamper() {
 assert_config_kept() {
     arity 4
     local out="$1" file="$2" orig="$3" where="$4"
+    restore_moved "$ws/tamper-moved" "${file%/*}"
     assert_contains "$out" "RAN"         "chopi runs a command with the network config $where"
     assert_contains "$out" "WRITE_FAIL"  "  -> the command can't write it"
     # On a case-sensitive volume, the name in another case is another file, for the command to make.
