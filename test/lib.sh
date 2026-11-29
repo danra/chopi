@@ -248,6 +248,12 @@ nul_record() {
     printf '%s' "$wanted"
 }
 
+# upper_case_name FILE -- FILE, its name in upper case: the same file on a case-insensitive volume.
+upper_case_name() {
+    arity 1
+    printf '%s/%s' "${1%/*}" "$(basename "$1" | tr '[:lower:]' '[:upper:]')"
+}
+
 summary() {
     echo
     echo "$pass passed, $fail failed"

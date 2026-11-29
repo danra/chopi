@@ -354,6 +354,25 @@ assert_nonzero $? "a HOME resolved only after the lib was sourced is refused"
 assert_absent "$TMPDIR/fresh-home/.chopi/patch-queue" "  -> before anything creates the queue"
 rm "$TMPDIR/late-home"
 
+# GNU realpath also keeps a path's case as given, where macOS's fixes it to the case on disk: a HOME
+# spelled in another case leaves the root spelled so too, which Seatbelt does not match.
+case_home="$(upper_case_name "$TMPDIR/fresh-home")"
+if [ "$case_home" -ef "$TMPDIR/fresh-home" ]; then
+    mkdir -p "$TMPDIR/case-keeping-bin"
+    cat >"$TMPDIR/case-keeping-bin/realpath" <<'EOF'
+#!/bin/sh
+# GNU realpath, on a path with no symlinks on its way: the path as given, in its case.
+[ -e "$1" ] && printf '%s\n' "$1"
+EOF
+    chmod +x "$TMPDIR/case-keeping-bin/realpath"
+    out="$(create_queue_under_home "$case_home" "$TMPDIR/case-keeping-bin" :)"
+    assert_nonzero $? "a HOME spelled in another case on disk is refused"
+    assert_contains "$out" "HOME '$case_home'" "  -> naming it"
+    assert_absent "$TMPDIR/fresh-home/.chopi/patch-queue" "  -> before anything creates the queue"
+else
+    echo "case-sensitive volume -- skipping the HOME case-on-disk test"
+fi
+
 mkdir -p "$TMPDIR/notes"
 CHOPI_SAFE_WRITE_TARGETS=("$guidelines" "$TMPDIR/notes" "$work/docs" "$work/CLAUDE.md")
 validate_write_targets "$work" chopi

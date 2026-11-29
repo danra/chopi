@@ -274,12 +274,6 @@ assert_contains "$out" "CHOPI_ALLOW_EXFILTRATION_PRONE_GITHUB_DOMAINS_DESPITE_AP
 # ---------------------------------------------------------------------------
 echo "the proxy config stays out of the sandboxed command's reach to change, wherever it is"
 # ---------------------------------------------------------------------------
-# upper_case_name FILE -- FILE, its name in upper case: the same file on a case-insensitive volume.
-upper_case_name() {
-    arity 1
-    printf '%s/%s' "${1%/*}" "$(basename "$1" | tr '[:lower:]' '[:upper:]')"
-}
-
 # config_tamper FILE -- what a sandboxed command manages of every way of changing FILE: writing it,
 # removing it, putting another in its place, by a rename or a link, or by a name differing only in
 # case, and renaming its dir away, to put another in its place. Each says _OK or _FAIL. The dir
