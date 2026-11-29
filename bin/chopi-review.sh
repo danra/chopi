@@ -602,7 +602,15 @@ review_patch() {
 review_workspace_queue() {
     arity 1
     local queue_dir="$1"
-    local slot target patch workspace pending_count reviewed
+    local node slot target patch workspace pending_count reviewed
+
+    # As for the root (validate_queue_root), so for the queue and its slots: read only what the
+    # session's rules guard. Up front, as the patches are found without following a symlink, and
+    # refusing the whole queue, counted as one failure, as its patches go unread.
+    for node in "$queue_dir" "$queue_dir"/*; do
+        [ -d "$node" ] || continue
+        check_queue_node "$node" || { failed=$((failed + 1)); return 0; }
+    done
 
     collect_pending_patches "$queue_dir"
     pending_count="${#PENDING_PATCHES[@]}"
