@@ -206,8 +206,8 @@ out="$(run_review a)"
 queue_out="$(answers a | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$queue")"
 rm "$CHOPI_PATCH_QUEUE_ROOT"
 mv "$TMPDIR/real-root" "$CHOPI_PATCH_QUEUE_ROOT"
-assert_contains "$out" "refusing the patch queue" "a queue root that is a symlink is refused"
-assert_contains "$queue_out" "refusing the patch queue" "  -> as it is for a queue asked for by name"
+assert_contains "$out" "refusing '$CHOPI_PATCH_QUEUE_ROOT'" "a queue root that is a symlink is refused"
+assert_contains "$queue_out" "refusing '$CHOPI_PATCH_QUEUE_ROOT'" "  -> as it is for a queue asked for by name"
 assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
 
 
