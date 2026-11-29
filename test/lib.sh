@@ -254,6 +254,14 @@ upper_case_name() {
     printf '%s/%s' "${1%/*}" "$(basename "$1" | tr '[:lower:]' '[:upper:]')"
 }
 
+# rename_case FROM TO -- rename FROM to TO, which may differ from it only in case, by way of a temp
+# name: given an existing dir, mv moves FROM into it, which the same dir in another case is.
+rename_case() {
+    arity 2
+    mv "$1" "$1.renaming"
+    mv "$1.renaming" "$2"
+}
+
 summary() {
     echo
     echo "$pass passed, $fail failed"

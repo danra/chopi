@@ -305,6 +305,17 @@ validate_queue_root() {
     check_queue_node "${CHOPI_PATCH_QUEUE_ROOT%/*}" && check_queue_node "$CHOPI_PATCH_QUEUE_ROOT"
 }
 
+# Validate the queue root, then make it as chopi spells it, along with the dirs above it, where
+# missing. Seatbelt matches a node yet to be made by the name a write gives it, so the root's deny
+# and the pins above it would miss a session making one in another case of its name, which a
+# case-insensitive volume, and so the next review, finds all the same.
+ensure_queue_root() {
+    arity 0
+    validate_queue_root || return 1
+    mkdir -p "$CHOPI_PATCH_QUEUE_ROOT" \
+        || { echo "chopi: cannot create the patch queue at '$CHOPI_PATCH_QUEUE_ROOT'" >&2; return 1; }
+}
+
 # Creates the workspace's queue, one slot per configured target, and prints its dir.
 #
 # Both the queue and its slots are named using the digests of their paths, with WORKSPACE and
@@ -321,9 +332,7 @@ create_patch_queue() {
     id="$(path_id "$real_run_dir")" || return 1
     queue_dir="$CHOPI_PATCH_QUEUE_ROOT/$id"
 
-    validate_queue_root || return 1
-    mkdir -p "$CHOPI_PATCH_QUEUE_ROOT" \
-        || { echo "chopi: cannot create the patch queue at '$CHOPI_PATCH_QUEUE_ROOT'" >&2; return 1; }
+    ensure_queue_root || return 1
 
     ensure_recorded_dir "$queue_dir" WORKSPACE "$real_run_dir" || return 1
 
@@ -441,14 +450,22 @@ write_patch_queue_grant_profile() {
     } > "$profile_path"
 }
 
-# Seatbelt profile denying writes to the records of the slots of the session's queue $2, and to
-# the session's safe write targets. The slots and the targets are pinned, so that nothing can be
-# carried out from under a deny.
+# Seatbelt profile denying writes to every workspace's patch queue, save for the slots of the
+# session's own queue $2 (empty without one), to those slots' records, and to the session's safe
+# write targets. Every session gets it: one without a queue of its own, or under another config, could
+# otherwise queue patches in other workspaces' names or change their records, where a broader
+# grant covers the queue root. Appended after every file grant, so its denies outrank them all.
+# The root's deny spares the slots rather than being followed by grants for them, which would
+# also override any deny appended in between. The dirs above the root, the slots and the targets
+# are pinned, so that nothing can be carried out from under a deny. The root is to be made first,
+# by ensure_queue_root, as its deny holds only for the path Seatbelt matches.
 write_patch_queue_deny_profile() {
     arity 2
-    local profile_path="$1" queue_dir="$2" path slot slots=() parents=()
+    local profile_path="$1" queue_dir="$2" path slot slots=() parents=("${CHOPI_PATCH_QUEUE_ROOT%/*}")
     queue_slots slots "$queue_dir" || return 1
     {
+        echo ";; chopi: every workspace's patch queue, but for the session's safe write target slots"
+        rule_except 'deny file-write*' subpath "$CHOPI_PATCH_QUEUE_ROOT" "${slots[@]+"${slots[@]}"}"
         echo ";; chopi: the slots' records, and the slots themselves pinned"
         for slot in "${slots[@]+"${slots[@]}"}"; do
             rule 'deny file-write*' literal "$slot/TARGET"
@@ -460,7 +477,7 @@ write_patch_queue_deny_profile() {
             target_rule 'deny file-write*' "$path"
             parents+=("${path%/*}")
         done
-        pin_ancestries / ${parents[@]+"${parents[@]}"}
+        pin_ancestries / "${parents[@]}"
     } > "$profile_path"
 }
 

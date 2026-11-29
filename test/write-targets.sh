@@ -489,14 +489,6 @@ assert_contains "$out" "$HOME/.chopi" "  -> naming the node that is the link, no
 rm -f "$HOME/.chopi"
 mv "$TMPDIR/real-chopi" "$HOME/.chopi"
 
-# rename_case FROM TO -- rename FROM to TO, which may differ from it only in case, by way of a temp
-# name: given an existing dir, mv moves FROM into it, which the same dir in another case is.
-rename_case() {
-    arity 2
-    mv "$1" "$1.renaming"
-    mv "$1.renaming" "$2"
-}
-
 # A case-insensitive volume (macOS's default) finds the queue's dirs in any case, but Seatbelt
 # matches the case on disk, so the queue's rules, which name them as chopi spells them -- the queue
 # and its slots by hex digests in lower case -- miss where they are spelled otherwise.
@@ -507,6 +499,12 @@ if [ "$(upper_case_name "$HOME/.chopi")" -ef "$HOME/.chopi" ]; then
         out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
         assert_eq       "$st" 1         "a patch queue dir spelled '${upper##*/}' on disk stops the launch"
         assert_contains "$out" "$upper" "  -> naming it as spelled on disk"
+        case "$node" in
+            "$CHOPI_PATCH_QUEUE_ROOT" | "$HOME/.chopi")
+                ensure_queue_root >/dev/null 2>&1; st=$?
+                assert_eq "$st" 1 "  -> as it does a session without a queue of its own"
+                ;;
+        esac
         rename_case "$upper" "$node"
     done
 else
@@ -575,17 +573,38 @@ assert_eq "$(CHOPI_WRITE_TARGET_PATHS=(); queue_slots slots "$queue"; echo "${#s
 # ---------------------------------------------------------------------------
 echo "write_patch_queue_deny_profile"
 # ---------------------------------------------------------------------------
+( CHOPI_WRITE_TARGET_PATHS=(); write_patch_queue_deny_profile "$TMPDIR/queue-root.sb" "" )
+root_profile="$(cat "$TMPDIR/queue-root.sb")"
+assert_contains "$root_profile" '(deny file-write* (subpath "'"$CHOPI_PATCH_QUEUE_ROOT"'"))' \
+    "without a queue of its own, the queue root is denied write, so every queue's records hold against a broader grant"
+assert_contains "$root_profile" '(deny file-write* (literal "'"$CHOPI_REAL_HOME/.chopi"'"))' \
+    "  -> and the dirs above it are pinned, so no record can be carried out from under it"
+assert_contains "$root_profile" '(deny file-write* (literal "'"$CHOPI_REAL_HOME"'"))' \
+    "  -> HOME itself included"
+assert_not_contains "$root_profile" 'allow' "  -> and nothing is granted"
+
+# Seatbelt matches a node yet to be made by the name a write gives it, which a session could spell
+# in another case: so the root is made before the session starts.
+mv "$CHOPI_PATCH_QUEUE_ROOT" "$TMPDIR/real-root"
+ensure_queue_root
+assert_present "$CHOPI_PATCH_QUEUE_ROOT" "  -> a queue root yet to be made is made, so the deny names a dir on disk"
+rmdir "$CHOPI_PATCH_QUEUE_ROOT"
+mv "$TMPDIR/real-root" "$CHOPI_PATCH_QUEUE_ROOT"
+
 deny_profile_path="$TMPDIR/queue-deny.sb"
 write_patch_queue_deny_profile "$deny_profile_path" "$queue"
 deny_profile="$(cat "$deny_profile_path")"
+assert_contains "$deny_profile" '(deny file-write* (require-all (subpath "'"$CHOPI_PATCH_QUEUE_ROOT"'") (require-not (subpath "'"$guidelines_slot"'"))' \
+    "with a queue, the root's deny spares its slots, which the grants appended earlier make writable"
+assert_contains "$deny_profile" '(require-not (subpath "'"$notes_slot"'"))' "  -> every slot"
+assert_not_contains "$deny_profile" '(require-not (subpath "'"$queue"'"))' \
+    "  -> but not the queue itself, so a sandboxed command can't invent a slot"
 assert_not_contains "$deny_profile" 'allow' \
     "nothing is granted, which would override any deny appended between the grants and this profile"
 assert_contains "$deny_profile" '(deny file-write* (literal "'"$guidelines_slot"'/TARGET"))' \
     "a slot's own record is denied write, so it stays what chopi wrote"
 assert_contains "$deny_profile" '(deny file-write* (literal "'"$guidelines_slot"'"))' \
     "the slot node itself is pinned, so the record can't be carried out from under its deny"
-assert_not_contains "$deny_profile" '(deny file-write* (literal "'"$queue"'"))' \
-    "  -> but not the queue itself, which no grant makes writable"
 
 assert_contains "$deny_profile" '(deny file-write* (subpath "'"$guidelines"'"))' \
     "a directory target is denied write outright"

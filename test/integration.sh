@@ -826,7 +826,7 @@ out="$(chopi_cfg "$cfg_queue_root" /bin/sh -c "echo RAN" 2>&1)"
 rm "$CHOPI_PATCH_QUEUE_ROOT"
 mv "$CHOPI_PATCH_QUEUE_ROOT.real" "$CHOPI_PATCH_QUEUE_ROOT"
 assert_not_contains "$out" "RAN" "a session without safe write targets refuses a queue root that is a symlink"
-assert_contains "$out" "refusing the patch queue" "  -> saying so"
+assert_contains "$out" "in the patch queue:" "  -> saying so"
 
 # Nor does Seatbelt match a root spelled in another case on disk, which a case-insensitive volume
 # (macOS's default) finds all the same.
@@ -836,7 +836,7 @@ if [ "$queue_root_upper" -ef "$CHOPI_PATCH_QUEUE_ROOT" ]; then
     out="$(chopi_cfg "$cfg_queue_root" /bin/sh -c "echo RAN" 2>&1)"
     rename_case "$queue_root_upper" "$CHOPI_PATCH_QUEUE_ROOT"
     assert_not_contains "$out" "RAN" "a session refuses a queue root spelled in another case on disk"
-    assert_contains "$out" "refusing the patch queue" "  -> saying so"
+    assert_contains "$out" "in the patch queue:" "  -> saying so"
 
     # Nor one yet to be made, which a session would make in another case of its name, for the next
     # review to find all the same.
