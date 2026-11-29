@@ -197,18 +197,37 @@ out="$(answers | under_pty "$repo/bin/chopi-review" --config "$config" --queue "
 assert_contains "$out" "no patch queue" "a queue that was asked for by name and isn't there is an error"
 
 # A launch refuses a queue root that is a symlink, its profile's rules naming the root as chopi
-# spells it, so the review refuses one too, to read only the queues those rules guard.
+# spells it, so the review refuses one too, to read only the queues those rules guard; and as for
+# the root, so for the queue and slot dirs below it.
+for node in CHOPI_PATCH_QUEUE_ROOT queue slot; do
+    reset_fixture
+    queue_patch "linked_$node" "A rule from elsewhere."
+    linked="${!node}"
+    mv "$linked" "$TMPDIR/real-$node"
+    ln -s "$TMPDIR/real-$node" "$linked"
+    out="$(run_review a)"
+    queue_out="$(answers a | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$queue")"
+    rm "$linked"
+    mv "$TMPDIR/real-$node" "$linked"
+    assert_contains "$out" "refusing '$linked'" "a $node dir that is a symlink is refused"
+    assert_contains "$queue_out" "refusing '$linked'" "  -> as it is for a queue asked for by name"
+    assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
+done
+
+# A case-insensitive volume finds a queue asked for by name in any case, but Seatbelt matches the
+# case on disk, so a queue spelled otherwise there is not the one the rules guard.
 reset_fixture
-queue_patch linked_root "A rule from elsewhere."
-mv "$CHOPI_PATCH_QUEUE_ROOT" "$TMPDIR/real-root"
-ln -s "$TMPDIR/real-root" "$CHOPI_PATCH_QUEUE_ROOT"
-out="$(run_review a)"
-queue_out="$(answers a | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$queue")"
-rm "$CHOPI_PATCH_QUEUE_ROOT"
-mv "$TMPDIR/real-root" "$CHOPI_PATCH_QUEUE_ROOT"
-assert_contains "$out" "refusing '$CHOPI_PATCH_QUEUE_ROOT'" "a queue root that is a symlink is refused"
-assert_contains "$queue_out" "refusing '$CHOPI_PATCH_QUEUE_ROOT'" "  -> as it is for a queue asked for by name"
-assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
+upper="$(upper_case_name "$queue")"
+if [ "$upper" -ef "$queue" ]; then
+    queue_patch case_queue "A rule from elsewhere."
+    rename_case "$queue" "$upper"
+    out="$(answers a | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$queue")"
+    assert_contains "$out" "refusing '$queue'" "a queue asked for by name, spelled otherwise on disk, is refused"
+    assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
+    rename_case "$upper" "$queue"
+else
+    echo "case-sensitive volume -- skipping the queue's case-on-disk test"
+fi
 
 
 # ---------------------------------------------------------------------------
