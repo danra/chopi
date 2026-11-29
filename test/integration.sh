@@ -67,6 +67,13 @@ base="$(mktemp -d "$vartmp/chopi-itest.XXXXXX")" || { echo "error: mktemp failed
 # the fixtures ends any still running: they ignore INT, as background commands here do. They, and
 # their proxies, are then waited for.
 trap 'rm -rf "$base" "$TMPDIR"; wait' EXIT
+# A rename or hard link from TMPDIR into the workspace must succeed or fail by the sandbox alone:
+# across volumes, it fails with EXDEV whatever the sandbox allows, and a check that it is refused
+# would pass with the deny gone.
+if [ "$(stat -f %d "$TMPDIR")" != "$(stat -f %d "$base")" ]; then
+    echo "error: TMPDIR ($TMPDIR) is on another volume than $vartmp; run with a TMPDIR on its volume" >&2
+    exit 1
+fi
 
 ws="$base/workspace"            # the sandbox workspace (read/write granted, as the workdir)
 outside="$base/outside"         # sibling of the workspace -> reliably denied
