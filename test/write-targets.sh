@@ -489,6 +489,30 @@ assert_contains "$out" "$HOME/.chopi" "  -> naming the node that is the link, no
 rm -f "$HOME/.chopi"
 mv "$TMPDIR/real-chopi" "$HOME/.chopi"
 
+# rename_case FROM TO -- rename FROM to TO, which may differ from it only in case, by way of a temp
+# name: given an existing dir, mv moves FROM into it, which the same dir in another case is.
+rename_case() {
+    arity 2
+    mv "$1" "$1.renaming"
+    mv "$1.renaming" "$2"
+}
+
+# A case-insensitive volume (macOS's default) finds the queue's dirs in any case, but Seatbelt
+# matches the case on disk, so the queue's rules, which name them as chopi spells them -- the queue
+# and its slots by hex digests in lower case -- miss where they are spelled otherwise.
+if [ "$(upper_case_name "$HOME/.chopi")" -ef "$HOME/.chopi" ]; then
+    for node in "$CHOPI_PATCH_QUEUE_ROOT" "$HOME/.chopi" "$queue" "$guidelines_slot"; do
+        upper="$(upper_case_name "$node")"
+        rename_case "$node" "$upper"
+        out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+        assert_eq       "$st" 1         "a patch queue dir spelled '${upper##*/}' on disk stops the launch"
+        assert_contains "$out" "$upper" "  -> naming it as spelled on disk"
+        rename_case "$upper" "$node"
+    done
+else
+    echo "case-sensitive volume -- skipping the queue's case-on-disk tests"
+fi
+
 
 # ---------------------------------------------------------------------------
 echo "clear_retired_slots"
