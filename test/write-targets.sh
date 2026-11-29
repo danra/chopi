@@ -356,7 +356,7 @@ rm "$TMPDIR/late-home"
 
 # GNU realpath also keeps a path's case as given, where macOS's fixes it to the case on disk: a HOME
 # spelled in another case leaves the root spelled so too, which Seatbelt does not match.
-case_home="$(upper_case_name "$TMPDIR/fresh-home")"
+case_home="$(other_case_name "$TMPDIR/fresh-home")"
 if [ "$case_home" -ef "$TMPDIR/fresh-home" ]; then
     mkdir -p "$TMPDIR/case-keeping-bin"
     cat >"$TMPDIR/case-keeping-bin/realpath" <<'EOF'
@@ -492,9 +492,9 @@ mv "$TMPDIR/real-chopi" "$HOME/.chopi"
 # A case-insensitive volume (macOS's default) finds the queue's dirs in any case, but Seatbelt
 # matches the case on disk, so the queue's rules, which name them as chopi spells them -- the queue
 # and its slots by hex digests in lower case -- miss where they are spelled otherwise.
-if [ "$(upper_case_name "$HOME/.chopi")" -ef "$HOME/.chopi" ]; then
+if [ "$(other_case_name "$HOME/.chopi")" -ef "$HOME/.chopi" ]; then
     for node in "$CHOPI_PATCH_QUEUE_ROOT" "$HOME/.chopi" "$queue" "$guidelines_slot"; do
-        upper="$(upper_case_name "$node")"
+        upper="$(other_case_name "$node")"
         rename_case "$node" "$upper"
         out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
         assert_eq       "$st" 1         "a patch queue dir spelled '${upper##*/}' on disk stops the launch"
