@@ -199,16 +199,20 @@ main() {
         echo "chopi: refusing to run" >&2
         return 1
     fi
-    local queue_flags=() queue_env=() queue_dir="" targets=""
+    local queue_grant_flags=() queue_deny_flags=() queue_env=() queue_dir="" targets=""
     # Gated on the enforced targets, not the config: a target that is the workspace, or
     # contains it under CHOPI_ALLOW_SAFE_WRITE_TARGET, drops out, and all dropping out
     # leaves no queue to set up.
     if [ "${#CHOPI_WRITE_TARGET_PATHS[@]}" -gt 0 ]; then
         queue_dir="$(create_patch_queue "$run_dir")" \
             || { echo "chopi: refusing to run" >&2; return 1; }
-        local queue_profile
-        queue_profile="$(new_profile patch-queue write_patch_queue_profile "$queue_dir")" || return 1
-        queue_flags=(--append-profile "$queue_profile")
+        local grant_profile deny_profile
+        grant_profile="$(new_profile patch-queue-grants write_patch_queue_grant_profile "$queue_dir")" \
+            || return 1
+        deny_profile="$(new_profile patch-queue-denies write_patch_queue_deny_profile "$queue_dir")" \
+            || return 1
+        queue_grant_flags=(--append-profile "$grant_profile")
+        queue_deny_flags=(--append-profile "$deny_profile")
         targets="$(printf '%s\n' "${CHOPI_WRITE_TARGET_PATHS[@]}")"
         queue_env=(CHOPI_PATCH_QUEUE="$queue_dir" CHOPI_SAFE_WRITE_TARGETS="$targets")
     fi
@@ -324,8 +328,10 @@ main() {
 
     # chopi's network profiles are always appended last so that (deny network*) lands after
     # safehouse's own profile, pinning outgoing traffic to the subsequent holes allowed for the
-    # session's proxy and GitHub relay servers. The run-dir and proxy config profiles go just before
-    # them, after every file grant, so their denies outrank them all.
+    # session's proxy and GitHub relay servers. The patch queue's denies, and the run-dir and proxy
+    # config profiles, go just before them, after every file grant, so their denies outrank them
+    # all. The patch queue's grants go before the protection profiles, whose denies, like the
+    # isolation of other worktrees, must outrank them.
     #
     # errexit off around safehouse so a non-zero exit from the sandboxed command is captured
     # and propagated (so `chopi cmd && next` short-circuits) instead of aborting here.
@@ -333,10 +339,11 @@ main() {
     [ -n "$verbose" ] && { echo; set -x; }
     safehouse \
         "${CHOPI_SAFEHOUSE_FLAGS[@]+"${CHOPI_SAFEHOUSE_FLAGS[@]}"}" \
-        "${queue_flags[@]+"${queue_flags[@]}"}" \
+        "${queue_grant_flags[@]+"${queue_grant_flags[@]}"}" \
         "${context_flags[@]+"${context_flags[@]}"}" \
         "${protection_flags[@]}" \
         "${wrapper_flags[@]}" \
+        "${queue_deny_flags[@]+"${queue_deny_flags[@]}"}" \
         --append-profile "$run_dir_profile" \
         --append-profile "$proxy_config_profile" \
         --append-profile "$CHOPI_DIR/.internal/network.sb" \

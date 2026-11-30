@@ -32,7 +32,7 @@ target_real_path() {
 }
 
 # Print the slot under queue $1 that holds the patches for target $2. Composed in one place,
-# since chopi creates the slot and the profile below grants write inside exactly it.
+# since chopi creates the slot and the profiles grant write inside exactly it.
 #
 # A queue and a slot are both named by path_id -- a queue per workspace, a slot per target
 # inside it. Each records its own path, in WORKSPACE or TARGET, so it can be checked back
@@ -403,42 +403,64 @@ verified_record() {
 queue_workspace() { arity 1; verified_record "$1" WORKSPACE; }
 slot_target()     { arity 1; verified_record "$1" TARGET; }
 
-# Seatbelt profile making the queue readable, slots writable except for TARGETs, and the
-# in-session queueing helper script
-write_patch_queue_profile() {
+# Print a Seatbelt rule of ACTION on target PATH: a file target gets a literal one, as subpath
+# would also match a descendant of a directory later swapped in at the same path. Not-a-file can
+# only mean directory: validate_write_target admits nothing else.
+#
+# usage: target_rule ACTION PATH
+target_rule() {
+    arity 2
+    local scope=subpath
+    [ -f "$2" ] && scope=literal
+    rule "$1" "$scope" "$2"
+}
+
+# Seatbelt profile granting the session's queue $2 and safe write targets read, the queue's slots
+# write, and the in-session queueing helper script.
+write_patch_queue_grant_profile() {
     arity 2
     local profile_path="$1" queue_dir="$2" path slot slots=()
     queue_slots slots "$queue_dir" || return 1
-
     {
-        echo ";; chopi: the workspace patch queue and safe write target slots"
+        echo ";; chopi: the workspace patch queue, readable to find a target's slot"
         rule 'allow file-read*' subpath "$queue_dir"
-        for slot in "${slots[@]+"${slots[@]}"}"; do
-            rule 'allow file-write*' subpath "$slot"
-            rule 'deny file-write*' literal "$slot/TARGET"
-        done
-        pin_ancestries "$queue_dir" "${slots[@]+"${slots[@]}"}"
-
         echo ";; chopi: stat-only on the queue's dir chain below HOME"
         ancestry_rules 'allow file-read-metadata' "$CHOPI_REAL_HOME" "${queue_dir%/*}"
-        echo ";; chopi: the safe write targets: read-only so the review is the only way to write"
-        local scope parents=()
-        for path in "${CHOPI_WRITE_TARGET_PATHS[@]+"${CHOPI_WRITE_TARGET_PATHS[@]}"}"; do
-            # A file target gets literal rules: subpath would also match a descendant of a
-            # directory later swapped in at the same path. Not-a-file can only mean directory:
-            # validate_write_target admits nothing else.
-            scope=subpath
-            [ -f "$path" ] && scope=literal
-            rule 'allow file-read*' "$scope" "$path"
-            rule 'deny file-write*' "$scope" "$path"
-            parents+=("$(dirname "$path")")
+        echo ";; chopi: the safe write target slots, writable to queue patches in"
+        for slot in "${slots[@]+"${slots[@]}"}"; do
+            rule 'allow file-write*' subpath "$slot"
         done
-        pin_ancestries / ${parents[@]+"${parents[@]}"}
-
+        echo ";; chopi: the safe write targets, readable to diff a patch against"
+        for path in "${CHOPI_WRITE_TARGET_PATHS[@]+"${CHOPI_WRITE_TARGET_PATHS[@]}"}"; do
+            target_rule 'allow file-read*' "$path"
+        done
         echo ";; chopi: chopi-queue-patch.sh, so the session can author and queue patches with it"
         rule 'allow file-read* process-exec' literal "$CHOPI_DIR/.internal/chopi-queue-patch.sh"
         echo ";; chopi: the lib it sources beyond the wrapper's"
         rule 'allow file-read*' literal "$CHOPI_DIR/.internal/write-targets.sh"
+    } > "$profile_path"
+}
+
+# Seatbelt profile denying writes to the records of the slots of the session's queue $2, and to
+# the session's safe write targets. The slots and the targets are pinned, so that nothing can be
+# carried out from under a deny.
+write_patch_queue_deny_profile() {
+    arity 2
+    local profile_path="$1" queue_dir="$2" path slot slots=() parents=()
+    queue_slots slots "$queue_dir" || return 1
+    {
+        echo ";; chopi: the slots' records, and the slots themselves pinned"
+        for slot in "${slots[@]+"${slots[@]}"}"; do
+            rule 'deny file-write*' literal "$slot/TARGET"
+        done
+        pin_ancestries "$queue_dir" "${slots[@]+"${slots[@]}"}"
+
+        echo ";; chopi: the safe write targets: read-only so the review is the only way to write"
+        for path in "${CHOPI_WRITE_TARGET_PATHS[@]+"${CHOPI_WRITE_TARGET_PATHS[@]}"}"; do
+            target_rule 'deny file-write*' "$path"
+            parents+=("${path%/*}")
+        done
+        pin_ancestries / ${parents[@]+"${parents[@]}"}
     } > "$profile_path"
 }
 
