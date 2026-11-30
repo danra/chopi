@@ -162,6 +162,15 @@ run_review() {
     review_with "$config" "$@"
 }
 
+# Review queue $1 alone, against the suite's config, typing answers $2...
+review_queue() {
+    local q="$1"; shift
+    answers "$@" | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$q"
+}
+
+# Move dir $1 to $2, leaving a symlink to it in its place
+link_aside() { arity 2; mv "$1" "$2"; ln -s "$2" "$1"; }
+
 target_log()  { arity 0; git -C "$target" log --format='%s' -1; }
 target_num_commits(){ arity 0; git -C "$target" rev-list --count HEAD; }
 
@@ -193,22 +202,82 @@ assert_present "$slot/git_env.patch" "  -> and leaving the patch queued"
 out="$(review_with "$TMPDIR/absent.sh")"
 assert_contains "$out" "absent.sh" "an unreadable config is an error naming the file"
 
-out="$(answers | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$TMPDIR/absent-queue")"
+out="$(review_queue "$TMPDIR/absent-queue")"
 assert_contains "$out" "no patch queue" "a queue that was asked for by name and isn't there is an error"
+
+for typed in "$queue/" .; do
+    reset_fixture
+    queue_patch typed "A rule typed loosely."
+    (cd "$queue" && review_queue "$typed" a >/dev/null)
+    assert_eq "$(target_log)" "typed" "a queue asked for as '${typed#"$queue"}' is reviewed"
+done
 
 # A launch refuses a queue root that is a symlink, its profile's rules naming the root as chopi
 # spells it, so the review refuses one too, to read only the queues those rules guard.
 reset_fixture
 queue_patch linked_root "A rule from elsewhere."
-mv "$CHOPI_PATCH_QUEUE_ROOT" "$TMPDIR/real-root"
-ln -s "$TMPDIR/real-root" "$CHOPI_PATCH_QUEUE_ROOT"
+link_aside "$CHOPI_PATCH_QUEUE_ROOT" "$TMPDIR/real-root"
 out="$(run_review a)"
-queue_out="$(answers a | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$queue")"
-rm "$CHOPI_PATCH_QUEUE_ROOT"
-mv "$TMPDIR/real-root" "$CHOPI_PATCH_QUEUE_ROOT"
+queue_out="$(review_queue "$queue" a)"
 assert_contains "$out" "refusing '$CHOPI_PATCH_QUEUE_ROOT'" "a queue root that is a symlink is refused"
 assert_contains "$queue_out" "refusing '$CHOPI_PATCH_QUEUE_ROOT'" "  -> as it is for a queue asked for by name"
 assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
+
+# Below the root too, the review reads only the queues and slots the session's rules guard: those
+# whose paths are the ones the rules name. A symlink hands those rules' grants to what it points at,
+# and its patches are found without following it, so they would otherwise just go unseen. A dangling
+# one has nothing to read through it yet, but writes would land wherever it comes to point.
+for kind in "workspace queue" slot; do
+    for link in symlink "dangling symlink"; do
+        reset_fixture
+        queue_patch linked "A rule from elsewhere."
+        node="$queue"; [ "$kind" = slot ] && node="$slot"
+        aside="$TMPDIR/real-${kind// /-}-${link// /-}"
+        link_aside "$node" "$aside"
+        [ "$link" = symlink ] || rm -r "$aside"
+        out="$(run_review a)"
+        queue_out="$(review_queue "$queue/" a)"
+        assert_contains "$out" "refusing '$node'" "a $kind that is a $link is refused"
+        assert_contains "$queue_out" "refusing '$node'" "  -> as it is in a queue asked for by name"
+        assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
+    done
+done
+
+# A queue asked for by name is one of the root's, or none the rules guard at all.
+reset_fixture
+queue_patch outside "A rule from elsewhere."
+mkdir "$TMPDIR/elsewhere"
+cp -R "$queue" "$TMPDIR/elsewhere/"
+outside="$TMPDIR/elsewhere/${queue##*/}"
+out="$(review_queue "$outside" a)"
+assert_contains "$out" "refusing '$outside'" "a queue asked for outside the queue root is refused"
+assert_eq "$(target_log)" "add guidelines" "  -> applying nothing from it"
+
+# A queue asked for by name is the root's entry of that name, not another reaching the same dir.
+reset_fixture
+queue_patch named "A rule asked for by name."
+ln -s "$queue" "$CHOPI_PATCH_QUEUE_ROOT/0"
+review_queue "$queue" a >/dev/null
+assert_eq "$(target_log)" "named" "a queue asked for by name is reviewed past a symlink to it in the root"
+
+# The root is the dir the path reaches, however it gets there.
+reset_fixture
+queue_patch root_link "A rule reached through a link."
+ln -s "$CHOPI_PATCH_QUEUE_ROOT" "$TMPDIR/root-link"
+review_queue "$TMPDIR/root-link/${queue##*/}" a >/dev/null
+assert_eq "$(target_log)" "root_link" "a queue asked for through a symlink to the root is reviewed"
+
+# A case-insensitive volume finds a queue typed in any case: the review reads the queue on disk.
+if [ "$(upper_case_name "$queue")" -ef "$queue" ]; then
+    for typed in "$(upper_case_name "$queue")" "$(upper_case_name "$CHOPI_PATCH_QUEUE_ROOT")/${queue##*/}"; do
+        reset_fixture
+        queue_patch upper_queue "A rule typed loudly."
+        review_queue "$typed" a >/dev/null
+        assert_eq "$(target_log)" "upper_queue" "a queue asked for as '${typed#"$home"/}' is reviewed"
+    done
+else
+    echo "case-sensitive volume -- skipping the queue-typed-in-another-case tests"
+fi
 
 
 # ---------------------------------------------------------------------------
@@ -1053,6 +1122,15 @@ assert_eq "$(target_num_commits)" "$fixture_num_commits" "  -> having committed 
 out="$(run_exit_offer "" a)"
 assert_contains "$out" "patch for $target" "an empty answer accepts the offer and starts the review"
 assert_eq "$(target_log)" "offered"        "  -> which applies the patch"
+
+# A slot that is a symlink would have its patches counted without following it, so they would
+# otherwise just go unseen.
+reset_fixture
+queue_patch linked "A rule from elsewhere."
+link_aside "$slot" "$TMPDIR/real-slot"
+out="$(run_exit_offer "" a)"
+assert_contains "$out" "refusing '$slot'" "a slot that is a symlink is refused by the offer too"
+assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
 
 reset_fixture
 queue_patch mine "A rule from this session."
