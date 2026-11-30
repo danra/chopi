@@ -561,6 +561,18 @@ queue="$(create_patch_queue "$work")"
 
 
 # ---------------------------------------------------------------------------
+echo "queue_slots"
+# ---------------------------------------------------------------------------
+slots=()
+queue_slots slots "$queue"
+assert_eq "${#slots[@]}" "${#CHOPI_WRITE_TARGET_PATHS[@]}" "a slot per target"
+assert_eq "${slots[0]}" "$guidelines_slot" "  -> in the targets' order"
+assert_eq "${slots[1]}" "$notes_slot" "  -> throughout"
+assert_eq "$(CHOPI_WRITE_TARGET_PATHS=(); queue_slots slots "$queue"; echo "${#slots[@]}")" 0 \
+    "no targets give no slots, not one empty one"
+
+
+# ---------------------------------------------------------------------------
 echo "write_patch_queue_profile"
 # ---------------------------------------------------------------------------
 profile_path="$TMPDIR/queue.sb"

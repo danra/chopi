@@ -44,6 +44,20 @@ slot_dir() {
     printf '%s/%s' "$queue_dir" "$id"
 }
 
+# Set array VAR to the slots under queue $2, one per safe write target and in the same order, so
+# index i of each names the same target. On failure VAR is left untouched, never a partial list.
+#
+# usage: queue_slots VAR QUEUE
+queue_slots() {
+    arity 2
+    local _qs_path _qs_slot _qs_all=()
+    for _qs_path in "${CHOPI_WRITE_TARGET_PATHS[@]+"${CHOPI_WRITE_TARGET_PATHS[@]}"}"; do
+        _qs_slot="$(slot_dir "$2" "$_qs_path")" || return 1
+        _qs_all+=("$_qs_slot")
+    done
+    eval "$1=(\${_qs_all[@]+\"\${_qs_all[@]}\"})"
+}
+
 has_dotdot_component() {
     arity 1
     case "/$1/" in */../*) return 0 ;; esac
@@ -313,11 +327,10 @@ create_patch_queue() {
 
     ensure_recorded_dir "$queue_dir" WORKSPACE "$real_run_dir" || return 1
 
-    local path slot slots=()
-    for path in "${CHOPI_WRITE_TARGET_PATHS[@]+"${CHOPI_WRITE_TARGET_PATHS[@]}"}"; do
-        slot="$(slot_dir "$queue_dir" "$path")" || return 1
-        ensure_recorded_dir "$slot" TARGET "$path" || return 1
-        slots+=("$slot")
+    local i slots=()
+    queue_slots slots "$queue_dir" || return 1
+    for i in "${!slots[@]}"; do
+        ensure_recorded_dir "${slots[i]}" TARGET "${CHOPI_WRITE_TARGET_PATHS[i]}" || return 1
     done
 
     clear_retired_slots "$queue_dir" "${slots[@]+"${slots[@]}"}" || return 1
@@ -394,13 +407,8 @@ slot_target()     { arity 1; verified_record "$1" TARGET; }
 # in-session queueing helper script
 write_patch_queue_profile() {
     arity 2
-    local profile_path="$1" queue_dir="$2"
-
-    local path slot slots=()
-    for path in "${CHOPI_WRITE_TARGET_PATHS[@]+"${CHOPI_WRITE_TARGET_PATHS[@]}"}"; do
-        slot="$(slot_dir "$queue_dir" "$path")" || return 1
-        slots+=("$slot")
-    done
+    local profile_path="$1" queue_dir="$2" path slot slots=()
+    queue_slots slots "$queue_dir" || return 1
 
     {
         echo ";; chopi: the workspace patch queue and safe write target slots"
