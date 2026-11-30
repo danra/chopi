@@ -216,6 +216,16 @@ assert_contains "$out" "refusing '$CHOPI_PATCH_QUEUE_ROOT'" "a queue root that i
 assert_contains "$queue_out" "refusing '$CHOPI_PATCH_QUEUE_ROOT'" "  -> as it is for a queue asked for by name"
 assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
 
+# A queue asked for by name is one of the root's, or none the rules guard at all.
+reset_fixture
+queue_patch outside "A rule from elsewhere."
+mkdir "$TMPDIR/elsewhere"
+cp -R "$queue" "$TMPDIR/elsewhere/"
+outside="$TMPDIR/elsewhere/${queue##*/}"
+out="$(review_queue "$outside" a)"
+assert_contains "$out" "refusing '$outside'" "a queue asked for outside the queue root is refused"
+assert_eq "$(target_log)" "add guidelines" "  -> applying nothing from it"
+
 
 # ---------------------------------------------------------------------------
 echo "applying a patch"
