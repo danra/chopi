@@ -223,6 +223,26 @@ assert_contains "$out" "refusing '$CHOPI_PATCH_QUEUE_ROOT'" "a queue root that i
 assert_contains "$queue_out" "refusing '$CHOPI_PATCH_QUEUE_ROOT'" "  -> as it is for a queue asked for by name"
 assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
 
+# Below the root too, the review reads only the queues and slots the session's rules guard: those
+# whose paths are the ones the rules name. A symlink hands those rules' grants to what it points at,
+# and its patches are found without following it, so they would otherwise just go unseen. A dangling
+# one has nothing to read through it yet, but writes would land wherever it comes to point.
+for kind in "workspace queue" slot; do
+    for link in symlink "dangling symlink"; do
+        reset_fixture
+        queue_patch linked "A rule from elsewhere."
+        node="$queue"; [ "$kind" = slot ] && node="$slot"
+        aside="$TMPDIR/real-${kind// /-}-${link// /-}"
+        link_aside "$node" "$aside"
+        [ "$link" = symlink ] || rm -r "$aside"
+        out="$(run_review a)"
+        queue_out="$(review_queue "$queue/" a)"
+        assert_contains "$out" "refusing '$node'" "a $kind that is a $link is refused"
+        assert_contains "$queue_out" "refusing '$node'" "  -> as it is in a queue asked for by name"
+        assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
+    done
+done
+
 # A queue asked for by name is one of the root's, or none the rules guard at all.
 reset_fixture
 queue_patch outside "A rule from elsewhere."
@@ -1102,6 +1122,15 @@ assert_eq "$(target_num_commits)" "$fixture_num_commits" "  -> having committed 
 out="$(run_exit_offer "" a)"
 assert_contains "$out" "patch for $target" "an empty answer accepts the offer and starts the review"
 assert_eq "$(target_log)" "offered"        "  -> which applies the patch"
+
+# A slot that is a symlink would have its patches counted without following it, so they would
+# otherwise just go unseen.
+reset_fixture
+queue_patch linked "A rule from elsewhere."
+link_aside "$slot" "$TMPDIR/real-slot"
+out="$(run_exit_offer "" a)"
+assert_contains "$out" "refusing '$slot'" "a slot that is a symlink is refused by the offer too"
+assert_eq "$(target_log)" "add guidelines" "  -> applying nothing through it"
 
 reset_fixture
 queue_patch mine "A rule from this session."
