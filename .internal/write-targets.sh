@@ -453,6 +453,22 @@ collect_pending_patches() {
     )
 }
 
+# collect_pending_patches on workspace queue $1, refusing it, as validate_queue_root does the root,
+# if it or any slot in it has a path other than the one Seatbelt matches (check_queue_node):
+# collect_pending_patches does not follow symlinks, and would read a symlinked queue or slot as
+# empty. A symlink is refused even when dangling: later writes would follow it. Globbed slot names
+# are spelled as on disk, so only the queue, which the exit offer names as chopi spells it, needs
+# its case checked.
+collect_queue_patches() {
+    arity 1
+    local slot
+    check_queue_node "$1" || return 1
+    for slot in "$1"/*; do
+        [ ! -L "$slot" ] || check_queue_node "$slot" || return 1
+    done
+    collect_pending_patches "$1"
+}
+
 # Offer to review the patches queue for the workspace the sandboxed command ran in, succeeding
 # if the user accepted.
 # Asked once the command has exited, while the session it came out of is still in view and the
@@ -464,7 +480,7 @@ offer_reviewing_queued_workspace_patches() {
     # Must be an interactive terminal
     { [ -t 0 ] && [ -t 2 ]; } || return 1
 
-    collect_pending_patches "$queue_dir"
+    collect_queue_patches "$queue_dir" || return 1
     local pending="${#PENDING_PATCHES[@]}"
     [ "$pending" -eq 0 ] && return 1
 

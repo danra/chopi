@@ -604,7 +604,8 @@ review_workspace_queue() {
     local queue_dir="$1"
     local slot target patch workspace pending_count reviewed
 
-    collect_pending_patches "$queue_dir"
+    # A refused queue counts as one failure, its patches unread
+    collect_queue_patches "$queue_dir" || { failed=$((failed + 1)); return 0; }
     pending_count="${#PENDING_PATCHES[@]}"
     [ "$pending_count" -gt 0 ] || return 0
 
@@ -702,10 +703,11 @@ main() {
     local queue_dir
     if [ -n "$queue_given" ]; then
         # The rules guard only the root's queues, as chopi spells them: review the root's own entry
-        # of the name given, however the dirs above it were typed, the name itself not followed,
-        # trailing slashes and all.
+        # of the name given, however the dirs above it were typed. Its own name is not followed,
+        # trailing slashes and all, so a symlink, even dangling, is refused rather than read as
+        # what it reaches.
         local named="${queue_given%"${queue_given##*[!/]}"}" name
-        if [ ! -d "$named" ]; then
+        if [ ! -d "$named" ] && [ ! -L "$named" ]; then
             echo "chopi-review: no patch queue at '$queue_given'" >&2
             return 1
         fi
@@ -719,7 +721,8 @@ main() {
         review_workspace_queue "$CHOPI_PATCH_QUEUE_ROOT/$name"
     else
         for queue_dir in "$CHOPI_PATCH_QUEUE_ROOT"/*; do
-            [ -d "$queue_dir" ] || continue
+            # A symlink too, even dangling, for the review to refuse
+            [ -d "$queue_dir" ] || [ -L "$queue_dir" ] || continue
             review_workspace_queue "$queue_dir"
         done
     fi
