@@ -701,11 +701,22 @@ main() {
     # workspace's otherwise, since a review asked for by hand is not asking about any one session.
     local queue_dir
     if [ -n "$queue_given" ]; then
-        if [ ! -d "$queue_given" ]; then
+        # The rules guard only the root's queues, as chopi spells them: review the root's own entry
+        # of the name given, however the dirs above it were typed, the name itself not followed,
+        # trailing slashes and all.
+        local named="${queue_given%"${queue_given##*[!/]}"}" name
+        if [ ! -d "$named" ]; then
             echo "chopi-review: no patch queue at '$queue_given'" >&2
             return 1
         fi
-        review_workspace_queue "$queue_given"
+        [ -L "$named" ] || named="$(realpath "$named")"
+        if [ ! "${named%/*}" -ef "$CHOPI_PATCH_QUEUE_ROOT" ]; then
+            echo "chopi-review: refusing '$queue_given': the session's rules guard only the patch" >&2
+            echo "              queues in '$CHOPI_PATCH_QUEUE_ROOT'" >&2
+            return 1
+        fi
+        disk_name name "$CHOPI_PATCH_QUEUE_ROOT" "${named##*/}" || return 1
+        review_workspace_queue "$CHOPI_PATCH_QUEUE_ROOT/$name"
     else
         for queue_dir in "$CHOPI_PATCH_QUEUE_ROOT"/*; do
             [ -d "$queue_dir" ] || continue

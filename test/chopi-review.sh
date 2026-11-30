@@ -205,6 +205,13 @@ assert_contains "$out" "absent.sh" "an unreadable config is an error naming the 
 out="$(review_queue "$TMPDIR/absent-queue")"
 assert_contains "$out" "no patch queue" "a queue that was asked for by name and isn't there is an error"
 
+for typed in "$queue/" .; do
+    reset_fixture
+    queue_patch typed "A rule typed loosely."
+    (cd "$queue" && review_queue "$typed" a >/dev/null)
+    assert_eq "$(target_log)" "typed" "a queue asked for as '${typed#"$queue"}' is reviewed"
+done
+
 # A launch refuses a queue root that is a symlink, its profile's rules naming the root as chopi
 # spells it, so the review refuses one too, to read only the queues those rules guard.
 reset_fixture
@@ -225,6 +232,32 @@ outside="$TMPDIR/elsewhere/${queue##*/}"
 out="$(review_queue "$outside" a)"
 assert_contains "$out" "refusing '$outside'" "a queue asked for outside the queue root is refused"
 assert_eq "$(target_log)" "add guidelines" "  -> applying nothing from it"
+
+# A queue asked for by name is the root's entry of that name, not another reaching the same dir.
+reset_fixture
+queue_patch named "A rule asked for by name."
+ln -s "$queue" "$CHOPI_PATCH_QUEUE_ROOT/0"
+review_queue "$queue" a >/dev/null
+assert_eq "$(target_log)" "named" "a queue asked for by name is reviewed past a symlink to it in the root"
+
+# The root is the dir the path reaches, however it gets there.
+reset_fixture
+queue_patch root_link "A rule reached through a link."
+ln -s "$CHOPI_PATCH_QUEUE_ROOT" "$TMPDIR/root-link"
+review_queue "$TMPDIR/root-link/${queue##*/}" a >/dev/null
+assert_eq "$(target_log)" "root_link" "a queue asked for through a symlink to the root is reviewed"
+
+# A case-insensitive volume finds a queue typed in any case: the review reads the queue on disk.
+if [ "$(upper_case_name "$queue")" -ef "$queue" ]; then
+    for typed in "$(upper_case_name "$queue")" "$(upper_case_name "$CHOPI_PATCH_QUEUE_ROOT")/${queue##*/}"; do
+        reset_fixture
+        queue_patch upper_queue "A rule typed loudly."
+        review_queue "$typed" a >/dev/null
+        assert_eq "$(target_log)" "upper_queue" "a queue asked for as '${typed#"$home"/}' is reviewed"
+    done
+else
+    echo "case-sensitive volume -- skipping the queue-typed-in-another-case tests"
+fi
 
 
 # ---------------------------------------------------------------------------
