@@ -561,42 +561,73 @@ queue="$(create_patch_queue "$work")"
 
 
 # ---------------------------------------------------------------------------
-echo "write_patch_queue_profile"
+echo "queue_slots"
 # ---------------------------------------------------------------------------
-profile_path="$TMPDIR/queue.sb"
-write_patch_queue_profile "$profile_path" "$queue"
-profile="$(cat "$profile_path")"
+slots=()
+queue_slots slots "$queue"
+assert_eq "${#slots[@]}" "${#CHOPI_WRITE_TARGET_PATHS[@]}" "a slot per target"
+assert_eq "${slots[0]}" "$guidelines_slot" "  -> in the targets' order"
+assert_eq "${slots[1]}" "$notes_slot" "  -> throughout"
+assert_eq "$(CHOPI_WRITE_TARGET_PATHS=(); queue_slots slots "$queue"; echo "${#slots[@]}")" 0 \
+    "no targets give no slots, not one empty one"
 
-assert_contains "$profile" '(allow file-read* (subpath "'"$queue"'"))' \
-    "the queue is granted read, so the command can find the slot of a target it wants to change"
-assert_contains "$profile" '(allow file-write* (subpath "'"$guidelines_slot"'"))' \
-    "  -> and write inside a slot, which is where a patch goes"
-assert_contains "$profile" '(allow file-write* (subpath "'"$notes_slot"'"))' "  -> for every slot"
 
-assert_not_contains "$profile" '(allow file-write* (subpath "'"$queue"'"))' \
-    "the queue itself is not writable, so a sandboxed command can't invent a slot"
-assert_contains "$profile" '(deny file-write* (literal "'"$guidelines_slot"'/TARGET"))' \
+# ---------------------------------------------------------------------------
+echo "write_patch_queue_deny_profile"
+# ---------------------------------------------------------------------------
+deny_profile_path="$TMPDIR/queue-deny.sb"
+write_patch_queue_deny_profile "$deny_profile_path" "$queue"
+deny_profile="$(cat "$deny_profile_path")"
+assert_not_contains "$deny_profile" 'allow' \
+    "nothing is granted, which would override any deny appended between the grants and this profile"
+assert_contains "$deny_profile" '(deny file-write* (literal "'"$guidelines_slot"'/TARGET"))' \
     "a slot's own record is denied write, so it stays what chopi wrote"
-assert_rule_order "$profile_path" \
-    '(allow file-write* (subpath "'"$guidelines_slot"'"))' \
-    '(deny file-write* (literal "'"$guidelines_slot"'/TARGET"))' \
-    "  -> after the grant that would otherwise cover it, so the deny is what lands"
-assert_contains "$profile" '(deny file-write* (literal "'"$guidelines_slot"'"))' \
+assert_contains "$deny_profile" '(deny file-write* (literal "'"$guidelines_slot"'"))' \
     "the slot node itself is pinned, so the record can't be carried out from under its deny"
-assert_rule_order "$profile_path" \
-    '(allow file-write* (subpath "'"$guidelines_slot"'"))' \
-    '(deny file-write* (literal "'"$guidelines_slot"'"))' \
-    "  -> after the grant, which leaves the patches inside it writable"
-assert_not_contains "$profile" '(deny file-write* (literal "'"$queue"'"))' \
-    "  -> the queue itself doesn't have a write grant, so it doesn't need a similar deny"
+assert_not_contains "$deny_profile" '(deny file-write* (literal "'"$queue"'"))' \
+    "  -> but not the queue itself, which no grant makes writable"
 
-assert_contains "$profile" '(allow file-read-metadata (literal "'"$CHOPI_PATCH_QUEUE_ROOT"'"))' \
-    "  -> but does need stat"
-assert_contains "$profile" '(allow file-read-metadata (literal "'"$HOME/.chopi"'"))' "  -> and so does its parent dir"
-assert_not_contains "$profile" '(allow file-read-metadata (literal "'"$HOME"'"))' \
+assert_contains "$deny_profile" '(deny file-write* (subpath "'"$guidelines"'"))' \
+    "a directory target is denied write outright"
+assert_contains "$deny_profile" '(deny file-write* (subpath "'"$work/docs"'"))' \
+    "  -> including a target inside the workspace, which the workspace grant would otherwise cover"
+assert_contains "$deny_profile" '(deny file-write* (literal "'"$work/CLAUDE.md"'"))' \
+    "a file target is denied write as a literal"
+assert_not_contains "$deny_profile" '(deny file-write* (subpath "'"$work"'"))' \
+    "the workspace is never write-denied as a whole, which would deny the session itself"
+
+# Every node above a target is pinned, preventing bypassing the Seatbelt policy by moving a parent,
+# writing, and moving the parent back.
+assert_contains "$deny_profile" '(deny file-write* (literal "'"$work"'"))' \
+    "the nodes above an in-workspace target are pinned, the workspace's own included"
+assert_contains "$deny_profile" '(deny file-write* (literal "'"$TMPDIR"'"))' "  -> all the way up"
+assert_not_contains "$deny_profile" '(deny file-write* (literal "/"))' "  -> stopping short of the root"
+assert_eq "$(printf '%s\n' "$deny_profile" | grep -cF '(deny file-write* (literal "'"$TMPDIR"'"))')" 1 \
+    "  -> each node once, however many targets share it"
+
+# ---------------------------------------------------------------------------
+echo "write_patch_queue_grant_profile"
+# ---------------------------------------------------------------------------
+grant_profile_path="$TMPDIR/queue-grant.sb"
+write_patch_queue_grant_profile "$grant_profile_path" "$queue"
+grant_profile="$(cat "$grant_profile_path")"
+
+assert_contains "$grant_profile" '(allow file-read* (subpath "'"$queue"'"))' \
+    "the queue is granted read, so the command can find the slot of a target it wants to change"
+assert_contains "$grant_profile" '(allow file-write* (subpath "'"$guidelines_slot"'"))' \
+    "every slot is granted write, so the command can queue patches in it"
+assert_contains "$grant_profile" '(allow file-write* (subpath "'"$notes_slot"'"))' "  -> for every target"
+assert_not_contains "$grant_profile" '(allow file-write* (subpath "'"$queue"'"))' \
+    "the queue itself is not writable, so a sandboxed command can't invent a slot"
+assert_not_contains "$grant_profile" 'deny' "nothing is denied, which comes later"
+
+assert_contains "$grant_profile" '(allow file-read-metadata (literal "'"$CHOPI_PATCH_QUEUE_ROOT"'"))' \
+    "the queue root is granted stat"
+assert_contains "$grant_profile" '(allow file-read-metadata (literal "'"$HOME/.chopi"'"))' "  -> and so is its parent dir"
+assert_not_contains "$grant_profile" '(allow file-read-metadata (literal "'"$HOME"'"))' \
     "  -> No-need to grant HOME, already granted by safehouse, as resolved"
 use_home "$TMPDIR/fresh-home-link"
-write_patch_queue_profile "$TMPDIR/linked-home.sb" "$CHOPI_PATCH_QUEUE_ROOT/$(path_id "$work")"
+write_patch_queue_grant_profile "$TMPDIR/linked-home.sb" "$CHOPI_PATCH_QUEUE_ROOT/$(path_id "$work")"
 linked_profile="$(cat "$TMPDIR/linked-home.sb")"
 assert_contains "$linked_profile" '(allow file-read-metadata (literal "'"$TMPDIR/fresh-home/.chopi"'"))' \
     "  -> where HOME is a symlink, the chain is granted as resolved"
@@ -604,34 +635,17 @@ assert_not_contains "$linked_profile" '(allow file-read-metadata (literal "'"$TM
     "  -> and still stops below HOME"
 use_home "$TMPDIR/home"
 
-assert_contains "$profile" '(allow file-read* (subpath "'"$guidelines"'"))' \
+assert_contains "$grant_profile" '(allow file-read* (subpath "'"$guidelines"'"))' \
     "a directory target is granted read, so a patch can be diffed against it"
-assert_contains "$profile" '(deny file-write* (subpath "'"$guidelines"'"))' "  -> and is denied write outright"
-assert_contains "$profile" '(deny file-write* (subpath "'"$work/docs"'"))' \
-    "  -> including a target inside the workspace, which the workspace grant would otherwise cover"
-
-assert_contains "$profile" '(allow file-read* process-exec (literal "'"$CHOPI_DIR"'/.internal/chopi-queue-patch.sh"))' \
-    "chopi-queue-patch.sh is granted, so the session can author and queue patches with it"
-assert_contains "$profile" '(allow file-read* (literal "'"$CHOPI_DIR"'/.internal/write-targets.sh"))' \
-    "  -> and the lib it sources beyond those the wrapper profile grants"
-assert_not_contains "$profile" "$CHOPI_DIR/config" \
-    "nothing of chopi's configuration is granted"
-assert_not_contains "$profile" '(deny file-write* (subpath "'"$work"'"))' \
-    "the workspace is never write-denied as a whole, which would deny the session itself"
-
-assert_contains "$profile" '(allow file-read* (literal "'"$work/CLAUDE.md"'"))' \
+assert_contains "$grant_profile" '(allow file-read* (literal "'"$work/CLAUDE.md"'"))' \
     "a file target is granted read as a literal"
-assert_contains "$profile" '(deny file-write* (literal "'"$work/CLAUDE.md"'"))' \
-    "  -> and denied write the same as a directory target"
 
-# Every node above a target is pinned, preventing bypassing the Seatbelt policy by moving a parent,
-# writing, and moving the parent back.
-assert_contains "$profile" '(deny file-write* (literal "'"$work"'"))' \
-    "the nodes above an in-workspace target are pinned, the workspace's own included"
-assert_contains "$profile" '(deny file-write* (literal "'"$TMPDIR"'"))' "  -> all the way up"
-assert_not_contains "$profile" '(deny file-write* (literal "/"))' "  -> stopping short of the root"
-assert_eq "$(printf '%s\n' "$profile" | grep -cF '(deny file-write* (literal "'"$TMPDIR"'"))')" 1 \
-    "  -> each node once, however many targets share it"
+assert_contains "$grant_profile" '(allow file-read* process-exec (literal "'"$CHOPI_DIR"'/.internal/chopi-queue-patch.sh"))' \
+    "chopi-queue-patch.sh is granted, so the session can author and queue patches with it"
+assert_contains "$grant_profile" '(allow file-read* (literal "'"$CHOPI_DIR"'/.internal/write-targets.sh"))' \
+    "  -> and the lib it sources beyond those the wrapper profile grants"
+assert_not_contains "$grant_profile" "$CHOPI_DIR/config" \
+    "nothing of chopi's configuration is granted"
 
 
 # ---------------------------------------------------------------------------
