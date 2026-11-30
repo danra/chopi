@@ -787,6 +787,16 @@ swt_patch="$swt_slot/add-a-greeting-rule.patch"
 assert_present "$swt_patch" "the patch landed in the target's slot"
 assert_contains "$(cat "$swt_patch" 2>/dev/null)" '+Greet warmly.' "  -> proposing the draft's addition"
 
+swt_linked="$swt_repo/.worktrees/swt_linked"
+git -C "$swt_repo" worktree add -q -b swt_linked "$swt_linked"
+printf 'Be kind.\n' > "$swt_linked/Guide.md"
+cfg_swt_linked="$base/config/sandbox-swt-linked.sh"
+write_cfg "$cfg_swt_linked" "CHOPI_SAFE_WRITE_TARGETS=( '$swt_linked/Guide.md' )"
+out="$(chopi_in "$swt_linked" "$cfg_swt_linked" /bin/sh -c \
+    'printf x 2>/dev/null >> Guide.md && echo DIRECT_WRITE_OK || echo DIRECT_WRITE_FAIL' 2>/dev/null)"
+assert_contains "$out" "DIRECT_WRITE_FAIL" \
+    "a target inside a linked worktree stays denied write, though the worktree isolation grants the worktree"
+
 # The queue's stat-only chain stops below the canonical HOME, leaving HOME itself to safehouse:
 # that holds only while safehouse grants metadata on HOME as resolved, not as spelled.
 ln -s "$base/home" "$base/home-link"
