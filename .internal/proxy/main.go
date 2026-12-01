@@ -737,6 +737,7 @@ func main() {
 		fail("smokescreen gave no configuration (--help or --version on the command line?)")
 	}
 	conf.RoleFromRequest = defaultRoleFromRequest
+	conf.AcceptResponseHandler = streamUnsizedResponse
 
 	// Same log wiring as standalone smokescreen (https://github.com/stripe/smokescreen/blob/a3294a6cc4e4/main.go#L33-L41)
 	conf.Log.Formatter = &logrus.JSONFormatter{}

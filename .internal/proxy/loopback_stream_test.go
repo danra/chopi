@@ -25,6 +25,7 @@ func TestProxyStreamsAForwardedLoopbackResponse(t *testing.T) {
 	defer server.Close()
 
 	conf := smokescreen.NewConfig()
+	conf.AcceptResponseHandler = streamUnsizedResponse
 	if err := conf.SetAllowAddresses([]string{server.Listener.Addr().String()}); err != nil {
 		t.Fatal(err)
 	}
