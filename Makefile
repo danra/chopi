@@ -1,4 +1,4 @@
-.PHONY: build test lint check install github-relay-test
+.PHONY: build test test-system-bash lint check install github-relay-test
 
 # Shell sources that shellcheck should analyze.
 SHELL_SOURCES = \
@@ -81,6 +81,10 @@ test:
 	@./test/chopi-queue-patch.sh
 	@./test/chopi-review.sh
 	@./test/integration.sh
+
+# The tests again, with macOS's own bash, 3.2, the oldest chopi runs on, first on PATH.
+test-system-bash:
+	@PATH="$(CURDIR)/test/system-bash:$$PATH" $(MAKE) test
 
 lint:
 	@if command -v shellcheck >/dev/null 2>&1; then \

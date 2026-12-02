@@ -421,6 +421,7 @@ anonymously. Release-asset uploads (`gh release create` / `gh release upload`) g
 make build    # build the proxy binary (needs go)
 make test     # build, then run unit and integration tests
 make lint     # shellcheck the scripts, go vet the proxy
+make test-system-bash    # the same tests, under macOS's own bash 3.2
 make check    # lint, then test
 [ALLOW_REPO=owner/repo] make github-relay-test    # manual end-to-end test of the GitHub relay (not in `make test`)
 ```
