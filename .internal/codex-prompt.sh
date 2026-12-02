@@ -31,6 +31,7 @@ codex_developer_instructions() {
 # developer instructions, overriding any set in Codex's configuration files.
 CODEX_ARGV_WITH_CHOPI_PROMPT=()
 codex_argv_with_chopi_prompt() {
+    arity_min 2
     local safe_write_targets="$1" cmd="$2"
     shift 2 # safe_write_targets, cmd
 

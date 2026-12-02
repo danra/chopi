@@ -97,6 +97,7 @@ collect_patch_paths() {
 # refuses all paths except its own basename $2.
 REFUSED_PATHS=()
 collect_refused_patch_paths() {
+    arity_min 2
     local target="$1" single_file_target="$2"; shift 2
     local path
     REFUSED_PATHS=()
@@ -114,6 +115,7 @@ collect_refused_patch_paths() {
 # root itself).
 DIRTY_PATHS=()
 collect_dirty_patch_paths() {
+    arity_min 2
     local worktree_root="$1" write_target_prefix_in_worktree="$2"; shift 2
     local path in_worktree status
     DIRTY_PATHS=()
@@ -247,6 +249,7 @@ copy_worktree_index() {
 # HEAD), and then nothing was learned about the patch.
 SIMULATED_APPLY_INDEX=""
 simulated_apply() {
+    arity_min 3
     local worktree_root="$1" write_target_prefix_in_worktree="$2" patch="$3"; shift 3
     local index
     SIMULATED_APPLY_INDEX=""
@@ -317,6 +320,7 @@ diff_no_index() {
 # e.g., a change to a user config file); git apply and diff work even with no git, we just copy
 # the files to patch instead of a git index.
 pretty_patch_diff_no_repo() {
+    arity_min 2
     local patch="$1" dir="$2"; shift 2
     local work path
 
@@ -349,6 +353,7 @@ pretty_patch_diff_no_repo() {
 # `git am --interactive`. It sort-of worked, but provided a worse UX overall (inexact prompts,
 # non-customizable and worse patch presentation).
 show_patch() {
+    arity_min 6
     local patch="$1" target="$2" apply_dir="$3" worktree_root="$4" \
           write_target_prefix_in_worktree="$5" workspace="$6"; shift 6
 
@@ -405,6 +410,7 @@ worktree_op_inflight() {
 # non-zero when the worktree is in no state to take another patch, so that the caller can set the
 # rest of them aside together instead of walking each one into the same answer.
 review_patch_in_repo() {
+    arity_min 3
     local patch="$1" worktree_root="$2" write_target_prefix_in_worktree="$3"; shift 3
 
     if worktree_op_inflight "$worktree_root"; then
@@ -511,6 +517,7 @@ backup_target_paths_no_repo() {
 # Review a patch for a write target not contained in a git worktree.
 # git apply can still be used, but there's no commit history, so leave .orig backups.
 review_patch_no_repo() {
+    arity_min 2
     local patch="$1" target="$2"; shift 2
 
     # The target may already hold what a (non-empty) patch proposes: the patch no longer applies,

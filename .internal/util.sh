@@ -12,14 +12,19 @@ if command -v shopt >/dev/null 2>&1; then shopt -s expand_aliases; fi
 # would come out mangled. Older bashes lack the option.
 shopt -u patsub_replacement 2>/dev/null || true
 
-# arity -- verify expected number of positional args.
+# arity -- verify expected number of positional args; arity_min -- at least that many, for a
+# function taking trailing ones.
 _arity() {
-    local got="$1" want="$2"   # got is the CALLER's $#, supplied by the alias
-    [ "$got" -eq "$want" ] && return 0
-    printf 'BUG: %s expects %d arg(s), got %d\n' "${FUNCNAME[1]:-${funcstack[2]:-?}}" "$want" "$got" >&2
+    local got="$1" op="$2" want="$3"   # got is the CALLER's $#, supplied by the alias
+    test "$got" "$op" "$want" && return 0
+    local at_least=""
+    [ "$op" = -ge ] && at_least="at least "
+    printf 'BUG: %s expects %s%d arg(s), got %d\n' "${FUNCNAME[1]:-${funcstack[2]:-?}}" \
+        "$at_least" "$want" "$got" >&2
     exit 2
 }
-alias arity='_arity "$#"'
+alias arity='_arity "$#" -eq'
+alias arity_min='_arity "$#" -ge'
 
 # trace executed commands on/off
 alias trace_on='set -x'
@@ -107,6 +112,7 @@ profile_prefix() {
 #
 # usage: new_profile NAME WRITER [ARGS...]
 new_profile() {
+    arity_min 2
     local name="$1" writer="$2" file
     shift 2
     file="$(mktemp "$TMPDIR/$(profile_prefix "$name")XXXXXX")" \
@@ -259,6 +265,7 @@ rule() {
 #
 # usage: ancestry_rules ACTION STOP [START...]
 ancestry_rules() {
+    arity_min 2
     local action="$1" stop="$2"; shift 2
     local seen=() start node
     for start in "$@"; do

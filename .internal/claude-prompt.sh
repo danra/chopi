@@ -14,6 +14,7 @@ unset _claude_prompt_dir
 # merged with the contents of an existing --append-system-prompt{,-file} flag, if any.
 CLAUDE_ARGV_WITH_CHOPI_PROMPT=()
 claude_argv_with_chopi_prompt() {
+    arity_min 3
     local run_dir="$1" safe_write_targets="$2" cmd="$3"
     shift 3 # run_dir, safe_write_targets, cmd
     local args=("$@")
