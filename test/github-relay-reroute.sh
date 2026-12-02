@@ -30,6 +30,7 @@ assert_contains "$cfg" "url.$relay/.insteadOf=ssh://git@github.com/" "rewrites t
 assert_contains "$cfg" "url.$relay/.insteadOf=http://github.localhost/"  "rewrites gh's plaintext github.localhost alias"
 assert_contains "$cfg" "url.$relay/.insteadOf=https://github.localhost/" "rewrites the https github.localhost alias"
 assert_contains "$cfg" "lfs.$relay/.locksverify=true"                "silences git-lfs locksverify for the relay url"
+assert_contains "$cfg" "http.$relay/.proxy="                         "has git connect to the relay directly, not through HTTP_PROXY"
 
 # Resolve against a controlled git config: neutralize system scope; GIT_CONFIG_GLOBAL is (re)set
 # per case below. chopi's rewrites enter through the command-scope environment, exported exactly

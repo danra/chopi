@@ -4,12 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
-	"time"
-
-	"github.com/stripe/smokescreen/pkg/smokescreen"
-	"github.com/stripe/smokescreen/pkg/smokescreen/conntrack"
 )
 
 // A loopback server's streamed response reaches the client as it streams, when the client asks
@@ -24,26 +19,9 @@ func TestProxyStreamsAForwardedLoopbackResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	conf := smokescreen.NewConfig()
-	conf.AcceptResponseHandler = streamUnsizedResponse
-	if err := conf.SetAllowAddresses([]string{server.Listener.Addr().String()}); err != nil {
-		t.Fatal(err)
-	}
-	conf.ConnTracker = conntrack.NewTracker(conf.IdleTimeout, conf.MetricsClient, conf.Log, conf.ShuttingDown, nil)
-	proxy := httptest.NewServer(smokescreen.BuildProxy(conf))
-	defer proxy.Close()
-
-	proxyURL, err := url.Parse(proxy.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	client := &http.Client{
-		Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)},
-		Timeout:   3 * time.Second,
-	}
-	defer client.CloseIdleConnections()
-
+	// As the relay, which the proxy connects to with no registration, and with no loopback port
+	// named: the test of that too.
+	client := startProxy(t, newLoopbackPorts(nil, "", serverPort(server)))
 	resp, err := client.Get(server.URL)
 	if err != nil {
 		t.Fatal(err)

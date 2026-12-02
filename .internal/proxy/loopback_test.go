@@ -20,11 +20,12 @@ import (
 )
 
 // testLoopbackPort is the session's port for the loopback port testLoopbackName, served on
-// testServedPort.
+// testServedPort. testRelayPort is the git relay's.
 const (
 	testLoopbackPort = 23456
 	testLoopbackName = "web"
 	testServedPort   = 34567
+	testRelayPort    = 24761
 )
 
 func TestLoopbackPortsAllowOnlyTheirPortsOnLoopback(t *testing.T) {
@@ -37,6 +38,7 @@ func TestLoopbackPortsAllowOnlyTheirPortsOnLoopback(t *testing.T) {
 		{"127.0.0.1", "127.0.0.1:" + port, true},
 		{"localhost", "localhost:" + port, true},
 		{"LocalHost", "LocalHost:" + port, true},
+		{"127.0.0.1", "127.0.0.1:" + strconv.Itoa(testRelayPort), true},
 		{"127.0.0.1", "127.0.0.1:" + other, false},
 		{"127.0.0.1", "127.0.0.1", false},
 		{"example.com", "example.com:" + port, false},
@@ -49,9 +51,9 @@ func TestLoopbackPortsAllowOnlyTheirPortsOnLoopback(t *testing.T) {
 }
 
 // testLoopbackPorts is the loopback port testLoopbackName, by testLoopbackPort, with a serving dir
-// of its own.
+// of its own, and the relay on testRelayPort.
 func testLoopbackPorts(t *testing.T) *loopbackPorts {
-	return newLoopbackPorts(map[int]string{testLoopbackPort: testLoopbackName}, t.TempDir())
+	return newLoopbackPorts(map[int]string{testLoopbackPort: testLoopbackName}, t.TempDir(), testRelayPort)
 }
 
 // fakeProcess is a process the fake process table has.

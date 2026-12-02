@@ -443,6 +443,10 @@ github_relay_git_config() {
     # by setting the config value (to true, after confirming the feature does indeed
     # work through the relay)
     printf '%s\n' "lfs.$relay/.locksverify=true"
+
+    # Connect to the relay directly, as Seatbelt allows, rather than through the session's proxy:
+    # an empty proxy overrides HTTP_PROXY for the relay's URLs alone.
+    printf '%s\n' "http.$relay/.proxy="
 }
 
 # The env wiring (VAR=val lines) pointing gh at the API relay on unix socket SOCK, writing
