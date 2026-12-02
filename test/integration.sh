@@ -31,6 +31,7 @@ trap 'rm -rf "$TMPDIR"' EXIT
 
 . "$repo/.internal/util.sh"
 . "$repo/.internal/codex-prompt.sh"
+. "$repo/.internal/loopback.sh"
 . "$repo/test/lib.sh"
 
 header "test/integration.sh -- chopi's end-to-end integration tests"
@@ -396,6 +397,13 @@ assert_eq "$rc" "7" "chopi propagates the sandboxed command's exit code"
 # shellcheck disable=SC2016 # the variable expands in the sandboxed shell, not here
 out="$(chopi_t /bin/sh -c 'printf %s "${CHOPI_DIR:-unset}"' 2>/dev/null)"
 assert_eq "$out" "$CHOPI_DIR" "the sandboxed command can tell it is confined, and where chopi is (CHOPI_DIR)"
+
+cfg_ports="$base/config/sandbox-ports.sh"
+write_cfg "$cfg_ports" "CHOPI_LOOPBACK_PORTS=( web api )"
+# shellcheck disable=SC2016 # the variables expand in the sandboxed shell, not here
+out="$(chopi_cfg "$cfg_ports" /bin/sh -c 'printf "%s %s" "$CHOPI_PORT_WEB" "$CHOPI_PORT_API"' 2>/dev/null)"
+assert_eq "$out" "$LOOPBACK_SESSION_PORT_BASE $((LOOPBACK_SESSION_PORT_BASE + 1))" \
+    "a session knows each of the repo's loopback ports by its CHOPI_PORT_<NAME>"
 
 
 # ---------------------------------------------------------------------------

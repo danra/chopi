@@ -15,9 +15,11 @@ SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
 . "$SCRIPT_DIR/../.internal/claude-context-reads.sh"
 . "$SCRIPT_DIR/../.internal/write-targets.sh"
 . "$SCRIPT_DIR/../.internal/preflight.sh"
+. "$SCRIPT_DIR/../.internal/loopback.sh"
 . "$SCRIPT_DIR/../.internal/session-proxy.sh"
 
-usage="usage: chopi [--config FILE] [--verbose] [--worktree NAME] <executable> [args...]
+usage="usage: chopi [--config FILE] [--verbose] [--worktree NAME] [--serve NAME]...
+             <executable> [args...]
        chopi [--config FILE] --config-paths
 
   --config FILE    use FILE as the sandbox config instead of the default
@@ -25,6 +27,10 @@ usage="usage: chopi [--config FILE] [--verbose] [--worktree NAME] <executable> [
   --verbose        enable verbose output showing chopi's sandbox setup
   --worktree NAME  create (or reuse) a git worktree named NAME under the repo's
                    .worktrees/ directory and run the command isolated to it
+  --serve NAME     let the command listen on a port picked for the repo's
+                   loopback port NAME, one of CHOPI_LOOPBACK_PORTS, which every
+                   session of the repo may connect to while this one runs;
+                   repeatable
   --config-paths   print the config files a session in this repo reads, for
                    every project and for this repo alone, and exit"
 
@@ -39,6 +45,9 @@ CHOPI_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/chopi.XXXXXX")" \
 export TMPDIR="$CHOPI_TMPDIR"
 
 chopi_torn_down=""
+# The repo's serving dir, where this chopi registers the loopback ports it serves (see
+# register_loopback_server), for teardown to unregister them.
+CHOPI_SERVING_DIR=""
 
 # On exit (normal or forced), stop the session's proxy and remove the run's temp dir. The
 # in-progress rebase/cherry-pick cleanup runs earlier and INSIDE the sandbox -- in-sandbox-wrapper.sh
@@ -48,6 +57,7 @@ chopi_torn_down=""
 chopi_teardown() {
     [ -n "$chopi_torn_down" ] && return 0
     chopi_torn_down=1
+    [ -z "$CHOPI_SERVING_DIR" ] || unregister_loopback_servers "$CHOPI_SERVING_DIR"
     stop_session_proxy
     rm -rf "$CHOPI_TMPDIR"
 }
@@ -102,6 +112,7 @@ main() {
     local worktree_dir=""
     local worktree_given=""
     local config_paths=""
+    local serve_names=()
 
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -113,6 +124,9 @@ main() {
             --worktree)
                 if [ "$#" -lt 2 ]; then echo "chopi: --worktree requires a name" >&2; return 1; fi
                 worktree_name="$2"; worktree_given=1; shift 2 ;;
+            --serve)
+                if [ "$#" -lt 2 ]; then echo "chopi: --serve requires a port name" >&2; return 1; fi
+                serve_names+=("$2"); shift 2 ;;
             --config-paths) config_paths=1; shift ;;
             --)         shift; break ;;
             -*)         echo "chopi: unknown option: $1" >&2; echo "$usage" >&2; return 1 ;;
@@ -134,6 +148,7 @@ main() {
     local CHOPI_SAFEHOUSE_FLAGS=()
     local CHOPI_EXTRA_ENV=()
     local CHOPI_GIT_CONFIG=()
+    local CHOPI_LOOPBACK_PORTS=()
     # shellcheck disable=SC2034 # consumed by validate_write_targets
     local CHOPI_SAFE_WRITE_TARGETS=()
     local CHOPI_NETWORK_CONFIG=""
@@ -188,7 +203,8 @@ main() {
     # starts, as the base one does.
     local ws_config_dir ws_sandbox ws_network
     { set_workspace_config_paths "$run_dir" && refuse_legacy_network_files "$ws_config_dir" \
-        && load_workspace_sandbox_config "$ws_sandbox"; } \
+        && load_workspace_sandbox_config "$ws_sandbox" \
+        && validate_loopback_ports "${serve_names[@]+"${serve_names[@]}"}"; } \
         || { echo "chopi: refusing to run" >&2; return 1; }
     preflight_proxy_config_links "$CHOPI_NETWORK_CONFIG" "$ws_network" || return $?
 
@@ -224,6 +240,32 @@ main() {
         echo "chopi: network: the base config, plus this repo's own in $ws_config_dir" >&2
     fi
 
+    # The port the session knows each of the repo's loopback ports by: for one it serves (--serve),
+    # the port registered for it, picked free; for any other, a fixed one, which the proxy connects
+    # to the port registered by the session serving it, if any.
+    local loopback_env=() loopback_note=() loopback_proxy_args=() served_ports=()
+    if [ "${#CHOPI_LOOPBACK_PORTS[@]}" -gt 0 ]; then
+        local port_name port var
+        CHOPI_SERVING_DIR="$ws_config_dir/$SERVING_DIR_NAME"
+        loopback_proxy_args=(--serving-dir "$CHOPI_SERVING_DIR")
+        while read -r port_name port; do
+            if is_item_in_list "$port_name" "${serve_names[@]+"${serve_names[@]}"}"; then
+                port="$(register_loopback_server "$CHOPI_SERVING_DIR" "$port_name")" \
+                    || { echo "chopi: refusing to run" >&2; return 1; }
+                served_ports+=("$port")
+                loopback_note+=("$port_name=$port (serving)")
+            else
+                loopback_note+=("$port_name=$port")
+            fi
+            # Uppercased by tr: macOS's bash 3.2 lacks ${port_name^^}.
+            var="CHOPI_PORT_$(tr '[:lower:]' '[:upper:]' <<<"$port_name")"
+            loopback_env+=("$var=$port")
+            loopback_proxy_args+=(--loopback-port "$port_name=$port")
+        done < <(loopback_session_ports "${CHOPI_LOOPBACK_PORTS[@]}")
+        loopback_env+=(CHOPI_SERVE="${serve_names[*]+"${serve_names[*]}"}")
+        echo "chopi: ports: ${loopback_note[*]}" >&2
+    fi
+
     local context_flags=()
     local cmd_argv=("$@")
     if is_claude_command "$1"; then
@@ -244,6 +286,7 @@ main() {
     # for it; it starts as chopi goes on with the rest of its setup, and nothing reaches it before
     # the sandbox starts.
     launch_session_proxy "$CHOPI_NETWORK_CONFIG" "$verbose" "$CHOPI_USER_TMPDIR" "$ws_network" \
+        "${loopback_proxy_args[@]+"${loopback_proxy_args[@]}"}" \
         || { echo "chopi: refusing to run without the proxy" >&2; return 1; }
     [ -n "$verbose" ] && echo "chopi: the proxy logs to $SESSION_PROXY_LOG" >&2
 
@@ -315,10 +358,11 @@ main() {
     local gh_env=()
     readarray -t gh_env <<< "$gh_env_text"
 
-    # Open Seatbelt network holes to the session's proxy endpoints.
+    # Open Seatbelt network holes to the session's proxy endpoints, and the loopback ports it serves.
     local proxy_net_profile
     proxy_net_profile="$(new_profile proxy-net write_proxy_network_profile \
-        "$SESSION_PROXY_PORT" "$SESSION_RELAY_PORT" "$SESSION_GH_SOCK")" || return 1
+        "$SESSION_PROXY_PORT" "$SESSION_RELAY_PORT" "$SESSION_GH_SOCK" \
+        "${served_ports[@]+"${served_ports[@]}"}")" || return 1
 
     local proxy="http://127.0.0.1:$SESSION_PROXY_PORT"
 
@@ -351,6 +395,7 @@ main() {
         -- \
         "${CHOPI_EXTRA_ENV[@]+"${CHOPI_EXTRA_ENV[@]}"}" \
         "${queue_env[@]+"${queue_env[@]}"}" \
+        "${loopback_env[@]+"${loopback_env[@]}"}" \
         CHOPI_DIR="$CHOPI_DIR" \
         CHOPI_GITHUB_RELAY_PORT="$SESSION_RELAY_PORT" \
         CHOPI_PROXY_LOG="$SESSION_PROXY_LOG" \

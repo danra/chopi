@@ -392,6 +392,30 @@ assert_eq "$loopback_rules" '(allow network-bind (local ip "localhost:24001"))
 (allow network-inbound (local ip "localhost:24002"))' \
     "  -> and after those, the loopback ports served: each listens and accepts, but connects only through the proxy"
 
+for name in marimo a dev_server2 abcdefghijklmnopqrstuvwxyz012345; do
+    (CHOPI_LOOPBACK_PORTS=("$name"); validate_loopback_ports) 2>/dev/null; st=$?
+    assert_zero "$st" "loopback port name '$name' -> accepted"
+done
+for name in "" 2718 Marimo my-app "a b" _x abcdefghijklmnopqrstuvwxyz0123456; do
+    out="$(CHOPI_LOOPBACK_PORTS=(marimo "$name"); validate_loopback_ports 2>&1)"; st=$?
+    assert_nonzero "$st" "loopback port name '$name' -> refused"
+    assert_contains "$out" "'$name'" "  -> naming it"
+done
+out="$(CHOPI_LOOPBACK_PORTS=(marimo web); validate_loopback_ports web nope 2>&1)"; st=$?
+assert_nonzero "$st" "--serve of a name not in CHOPI_LOOPBACK_PORTS -> refused"
+assert_contains "$out" "--serve nope" "  -> naming it"
+(CHOPI_LOOPBACK_PORTS=(marimo web); validate_loopback_ports web marimo); st=$?
+assert_zero "$st" "--serve of names in CHOPI_LOOPBACK_PORTS -> accepted"
+
+
+# ---------------------------------------------------------------------------
+echo "loopback_session_ports (the port a session knows a loopback port by)"
+# ---------------------------------------------------------------------------
+assert_eq "$(loopback_session_ports marimo web marimo api)" "marimo $LOOPBACK_SESSION_PORT_BASE
+web $((LOOPBACK_SESSION_PORT_BASE + 1))
+api $((LOOPBACK_SESSION_PORT_BASE + 2))" "each distinct name, in order, gets the base port plus its place"
+assert_eq "$(loopback_session_ports)" "" "  -> no names, no ports"
+
 
 # ---------------------------------------------------------------------------
 echo "register_loopback_server (a --serve session, for the proxies to know it)"

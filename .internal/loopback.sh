@@ -1,8 +1,13 @@
 # shellcheck shell=bash
 #
-# loopback.sh -- the registrations of the sessions serving a repo's named loopback ports. Source
-# after util.sh.
+# loopback.sh -- a repo's named loopback ports: the port each session knows a name by, and the
+# registrations of the sessions serving them. Source after util.sh.
 
+# The port a session that doesn't serve a name knows it by is LOOPBACK_SESSION_PORT_BASE plus the
+# name's place in CHOPI_LOOPBACK_PORTS (loopback_session_ports). Nothing listens on it: the
+# session's proxy connects a request for it to the port the name's `--serve` session registered,
+# in the session's own repo. So it needs to be neither free nor the repo's alone.
+LOOPBACK_SESSION_PORT_BASE=20000
 # The range a `--serve` session's port is picked from (register_loopback_server): below macOS's
 # ephemeral range (49152-65535), where the system picks ports for outgoing connections, and above
 # the usual fixed ports of dev servers.
@@ -107,5 +112,41 @@ unregister_loopback_servers() {
         if read -r pid _ 2>/dev/null <"$registration" && [ "$pid" = "$$" ]; then
             rm -f "$registration"
         fi
+    done
+}
+
+# Validate the configured names and require each --serve name to be in CHOPI_LOOPBACK_PORTS.
+# A configured name starts with a lowercase letter and has at most 31 more lowercase letters,
+# digits or underscores, so it can be used in CHOPI_PORT_<NAME>. The proxy checks the same
+# grammar, in loopbackPortName in proxy/supervise.go.
+#
+# usage: validate_loopback_ports SERVE_NAME...
+validate_loopback_ports() {
+    local name
+    for name in "${CHOPI_LOOPBACK_PORTS[@]+"${CHOPI_LOOPBACK_PORTS[@]}"}"; do
+        if ! [[ "$name" =~ ^[a-z][a-z0-9_]{0,31}$ ]]; then
+            echo "chopi: CHOPI_LOOPBACK_PORTS has '$name', which is not a port name:" \
+                "a lowercase letter, then lowercase letters, digits or underscores" >&2
+            return 1
+        fi
+    done
+    for name in "$@"; do
+        if ! is_item_in_list "$name" "${CHOPI_LOOPBACK_PORTS[@]+"${CHOPI_LOOPBACK_PORTS[@]}"}"; then
+            echo "chopi: --serve $name: not a port name in CHOPI_LOOPBACK_PORTS" >&2
+            return 1
+        fi
+    done
+}
+
+# Print "NAME PORT" for each distinct NAME, in order: the port a session that doesn't serve it
+# knows it by, LOOPBACK_SESSION_PORT_BASE plus its place among them.
+#
+# usage: loopback_session_ports NAME...
+loopback_session_ports() {
+    local name names=()
+    for name in "$@"; do
+        is_item_in_list "$name" "${names[@]+"${names[@]}"}" && continue
+        printf '%s %s\n' "$name" "$((LOOPBACK_SESSION_PORT_BASE + ${#names[@]}))"
+        names+=("$name")
     done
 }
