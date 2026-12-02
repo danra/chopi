@@ -764,9 +764,11 @@ func main() {
 		fail("could not load the network config: %v", err)
 	}
 	conf.EgressACL = taker
-	if len(opts.loopbackPorts) > 0 {
-		newLoopbackPorts(opts.loopbackPorts, opts.servingDir).useWith(conf)
+	gitListener, err := listenLoopback()
+	if err != nil {
+		fail("can't listen: git relay: %v", err)
 	}
+	newLoopbackPorts(opts.loopbackPorts, opts.servingDir, portOf(gitListener)).useWith(conf)
 
 	proxyListener, err := listenLoopback()
 	if err != nil {
@@ -790,10 +792,6 @@ func main() {
 		// In the log, for the user to find why authenticated GitHub access fails: an empty
 		// allowlist can be deliberate, so it is no reason to speak up at every start.
 		fmt.Println(notes)
-	}
-	gitListener, err := listenLoopback()
-	if err != nil {
-		fail("can't listen: git relay: %v", err)
 	}
 	ghSock := filepath.Join(opts.dir, ghSockFileName)
 	api, err := listenAPIRelay(ghSock)
