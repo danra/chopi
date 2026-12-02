@@ -748,21 +748,35 @@ write_proxy_config_profile() {
     } >"$file"
 }
 
-# Write the Seatbelt profile re-opening the proxy's endpoints to FILE: network.sb denies every
+# Write the Seatbelt profile re-opening the session's network to FILE: network.sb denies every
 # outgoing connection, so these are the only ones the sandboxed command can make -- the smokescreen
-# forward proxy on PORT, the git relay on RELAY_PORT, and the API relay's socket SOCK.
+# forward proxy on PORT, the git relay on RELAY_PORT, and the API relay's socket SOCK. Each
+# SERVE_PORT, a loopback port of the repo's the session serves, it may also listen on and accept
+# connections to, as a server the browser or an agent talks to does. Connecting to one, the session
+# serving it included, goes through the proxy, which connects only while a session serves it (see
+# .internal/proxy/loopback.go): Seatbelt can't follow a server starting and stopping.
 #
-# usage: write_proxy_network_profile FILE PORT RELAY_PORT SOCK
+# Seatbelt can't keep a listener to loopback: it checks binding and listening before any
+# connection, by the local address alone, and "localhost:PORT" also matches binding all interfaces
+# (0.0.0.0), which the network can reach. Rules on the peer's address never match, as no peer
+# exists yet when they're checked.
+#
+# usage: write_proxy_network_profile FILE PORT RELAY_PORT SOCK [SERVE_PORT...]
 write_proxy_network_profile() {
-    arity 4
-    local file="$1" port="$2" relay_port="$3" sock
+    arity_min 4
+    local file="$1" port="$2" relay_port="$3" sock serve_port
     sock="$(realpath "$4")" \
         || { echo "chopi: cannot resolve the GitHub API relay socket path '$4'" >&2; return 1; }
+    shift 4
     {
-        echo ";; chopi: re-open the proxy's endpoints (network.sb denies the rest)."
+        echo ";; chopi: re-open the proxy's endpoints, and the loopback ports served (network.sb denies the rest)."
         rule 'allow network-outbound' 'remote ip' "localhost:$port"
         rule 'allow network-outbound' 'remote ip' "localhost:$relay_port"
         rule 'allow network-outbound' literal "$sock"
+        for serve_port in "$@"; do
+            rule 'allow network-bind'    'local ip' "localhost:$serve_port"
+            rule 'allow network-inbound' 'local ip' "localhost:$serve_port"
+        done
     } >"$file"
 }
 

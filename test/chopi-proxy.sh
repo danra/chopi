@@ -433,6 +433,14 @@ assert_eq "$net_rules" '(allow network-outbound (remote ip "localhost:24760"))
 (allow network-outbound (literal "'"$(realpath "$gh_sock")"'"))' \
     "the session profile opens exactly the session's two ports and its API relay socket"
 
+write_proxy_network_profile "$TMPDIR/loopback.sb" 24760 24761 "$gh_sock" 24001 24002
+loopback_rules="$(grep -v '^;' "$TMPDIR/loopback.sb" | tail -n +4)"
+assert_eq "$loopback_rules" '(allow network-bind (local ip "localhost:24001"))
+(allow network-inbound (local ip "localhost:24001"))
+(allow network-bind (local ip "localhost:24002"))
+(allow network-inbound (local ip "localhost:24002"))' \
+    "  -> and after those, the loopback ports served: each listens and accepts, but connects only through the proxy"
+
 
 # ---------------------------------------------------------------------------
 echo "the proxy's run dir is out of the sandbox's reach, whatever else is granted"
