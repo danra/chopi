@@ -160,16 +160,17 @@ preflight_proxy_config_links() {
         fi
     done < <(find -H "$PROXY_CONFIG_DIR" \( -type d -o -type f -links +1 \) -print0 2>/dev/null)
     proxy_config_files files "$@" "${linked[@]+"${linked[@]}"}" || return 1
+    local what consequence
     for file in "${files[@]}"; do
-        if [[ "$file" == "$PROXY_CONFIG_DIR"/workspaces/*/"$WORKSPACE_SANDBOX_CONFIG" ]]; then
-            check_config_file_links "$file" "a repo's own sandbox config" \
-                "the sandboxed command could widen the sandbox of that repo's next sessions" \
-                || return 1
-        else
-            check_config_file_links "$file" "the proxy's config file" \
-                "the sandboxed command could lift its own outgoing limits, and every other session's" \
-                || return 1
-        fi
+        case "$file" in
+            "$PROXY_CONFIG_DIR"/workspaces/*/"$WORKSPACE_SANDBOX_CONFIG")
+                what="a repo's own sandbox config"
+                consequence="the sandboxed command could widen the sandbox of that repo's next sessions" ;;
+            *)
+                what="the proxy's config file"
+                consequence="the sandboxed command could lift its own outgoing limits, and every other session's" ;;
+        esac
+        check_config_file_links "$file" "$what" "$consequence" || return 1
     done
 }
 
