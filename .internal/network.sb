@@ -1,8 +1,7 @@
-;; chopi's seatbelt network profile. Disallows any incoming connections and
-;; only allows outgoing traffic through the session's proxy. chopi appends
+;; chopi's seatbelt network profile. Denies all network access. chopi appends
 ;; this (with safehouse's --append-profile) on every run, so it lands
 ;; second-last in the composed policy, followed only by the profile re-opening
-;; the session's proxy endpoints.
+;; what the session needs (write_proxy_network_profile in util.sh).
 ;;
 ;; Seatbelt precedence subtlety: an UNFILTERED rule such as (deny network*) only
 ;; sets the default decision for an operation; it does NOT override a *filtered*
