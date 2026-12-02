@@ -894,6 +894,28 @@ run_chopi_smokescreen() {
         -- --config-file "$CHOPI_DIR/.internal/smokescreen-config.yaml"
 }
 
+# Fail, saying how to build it, if the proxy binary isn't there to run.
+#
+# usage: require_smokescreen_bin
+require_smokescreen_bin() {
+    arity 0
+    [ -x "$SMOKESCREEN_BIN" ] && return 0
+    echo "chopi: can't run chopi's proxy. Build it with the installer ($CHOPI_DIR/install.sh)" >&2
+    echo "or manually:  make -C \"$CHOPI_DIR\" build" >&2
+    return 1
+}
+
+# Make PROXY_RUN_DIR, where missing, ours alone (make_private_dir). Fail, saying so, if it can't be.
+#
+# usage: make_proxy_run_dir
+make_proxy_run_dir() {
+    arity 0
+    if ! { mkdir -p "$CHOPI_RUN_DIR" && make_private_dir "$PROXY_RUN_DIR"; }; then
+        echo "chopi: cannot set up the proxy's run dir $PROXY_RUN_DIR" >&2
+        return 1
+    fi
+}
+
 # Make DIR, in an existing parent, a directory only we can reach: created so if missing, else
 # made so, once it is sure to be our own directory, not a link or another user's, as one planted in
 # a shared parent such as /tmp could be.

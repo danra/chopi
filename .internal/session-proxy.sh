@@ -45,11 +45,7 @@ launch_session_proxy() {
     local network="$1" verbose="$2" user_tmpdir="$3" add_network="$4"
     shift 4
 
-    if [ ! -x "$SMOKESCREEN_BIN" ]; then
-        echo "chopi: can't run chopi's proxy. Build it with the installer ($CHOPI_DIR/install.sh)" >&2
-        echo "or manually:  make -C \"$CHOPI_DIR\" build" >&2
-        return 1
-    fi
+    require_smokescreen_bin || return 1
     if ! mkdir -p "$CHOPI_PROXY_LOG_DIR" 2>/dev/null; then
         echo "chopi: cannot create the proxy log dir $CHOPI_PROXY_LOG_DIR" >&2
         return 1
@@ -100,10 +96,7 @@ prepare_session_proxy_dir() {
     local files=("$@")
     # Listed one per line below, they can hold no newline.
     reject_newline_path "${files[@]}" || return 1
-    if ! { mkdir -p "$CHOPI_RUN_DIR" && make_private_dir "$PROXY_RUN_DIR"; }; then
-        echo "chopi: cannot set up the proxy's run dir $PROXY_RUN_DIR" >&2
-        return 1
-    fi
+    make_proxy_run_dir || return 1
     SESSION_PROXY_DIR="$(mktemp -d "$PROXY_RUN_DIR/$PROXY_SESSION_DIR_PREFIX.XXXXXX")" \
         || { echo "chopi: could not create a temp dir for the proxy" >&2; return 1; }
     # For every later session to keep its command from changing the files this proxy reads, whatever
