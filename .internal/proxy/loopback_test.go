@@ -21,11 +21,12 @@ import (
 )
 
 // testLoopbackPort is the session's port for the loopback port testLoopbackName, served on
-// testServedPort.
+// testServedPort. testRelayPort is the git relay's.
 const (
 	testLoopbackPort = 23456
 	testLoopbackName = "web"
 	testServedPort   = 34567
+	testRelayPort    = 24761
 )
 
 func TestLoopbackPortsAllowOnlyTheirPortsOnLoopback(t *testing.T) {
@@ -38,6 +39,7 @@ func TestLoopbackPortsAllowOnlyTheirPortsOnLoopback(t *testing.T) {
 		{"127.0.0.1", "127.0.0.1:" + port, true},
 		{"localhost", "localhost:" + port, true},
 		{"LocalHost", "LocalHost:" + port, true},
+		{"127.0.0.1", "127.0.0.1:" + strconv.Itoa(testRelayPort), true},
 		{"127.0.0.1", "127.0.0.1:" + other, false},
 		{"127.0.0.1", "127.0.0.1", false},
 		{"example.com", "example.com:" + port, false},
@@ -50,9 +52,9 @@ func TestLoopbackPortsAllowOnlyTheirPortsOnLoopback(t *testing.T) {
 }
 
 // testLoopbackPorts is the loopback port testLoopbackName, by testLoopbackPort, served from the
-// serving dir dir.
+// serving dir dir, with the relay on testRelayPort.
 func testLoopbackPorts(dir string) *loopbackPorts {
-	return newLoopbackPorts(map[int]string{testLoopbackPort: testLoopbackName}, dir)
+	return newLoopbackPorts(map[int]string{testLoopbackPort: testLoopbackName}, dir, testRelayPort)
 }
 
 // fakeProcess is a process the fake process table has.
@@ -189,10 +191,17 @@ func TestProcessInfoRefusesAProcessGone(t *testing.T) {
 	}
 }
 
-// startServingProxy starts the proxy's smokescreen, as main does, its rules allowing nothing, with
-// the loopback port testLoopbackName the session's port, served on server's port by the process
-// serving, unless 0. It returns a client using the proxy.
+// startServingProxy starts the proxy (startProxy) with the loopback port testLoopbackName the
+// session's port, served on server's port by the process serving.
 func startServingProxy(t *testing.T, server *httptest.Server, serving int) *http.Client {
+	servingDir := t.TempDir()
+	register(t, servingDir, testLoopbackName, serving, portOf(server.Listener.(*net.TCPListener)))
+	return startProxy(t, testLoopbackPorts(servingDir))
+}
+
+// startProxy starts the proxy's smokescreen, as main does, its rules allowing nothing, with the
+// loopback ports l. It returns a client using the proxy.
+func startProxy(t *testing.T, l *loopbackPorts) *http.Client {
 	listener, err := listenLoopback()
 	if err != nil {
 		t.Fatal(err)
@@ -206,11 +215,7 @@ func startServingProxy(t *testing.T, server *httptest.Server, serving int) *http
 		t.Fatal(err)
 	}
 	conf.EgressACL = rules
-	servingDir := t.TempDir()
-	if serving != 0 {
-		register(t, servingDir, testLoopbackName, serving, portOf(server.Listener.(*net.TCPListener)))
-	}
-	testLoopbackPorts(servingDir).useWith(conf)
+	l.useWith(conf)
 	quit := make(chan interface{})
 	go smokescreen.StartWithConfig(conf, quit)
 	t.Cleanup(func() { close(quit) })
@@ -256,8 +261,7 @@ func TestProxyConnectsToALoopbackPortServed(t *testing.T) {
 }
 
 func TestProxyRefusesALoopbackPortNoSessionServes(t *testing.T) {
-	server := helloServer(t)
-	client := startServingProxy(t, server, 0)
+	client := startProxy(t, testLoopbackPorts(t.TempDir()))
 	assertRefused(t, client, sessionURL("127.0.0.1"), "with no session serving")
 }
 
@@ -274,6 +278,17 @@ func TestProxyRefusesALoopbackPortAnotherProcessListensOn(t *testing.T) {
 	server := helloServer(t)
 	client := startServingProxy(t, server, sleep.Process.Pid)
 	assertRefused(t, client, sessionURL("127.0.0.1"), "from a process outside the serving session")
+}
+
+// The relay, which the proxy itself listens on, it connects to with no registration, and with no
+// loopback port named.
+func TestProxyConnectsToTheRelay(t *testing.T) {
+	relay := helloServer(t)
+	client := startProxy(t, newLoopbackPorts(nil, "", portOf(relay.Listener.(*net.TCPListener))))
+	status, body := getWithStatus(t, client, relay.URL)
+	if status != http.StatusOK || body != "hello" {
+		t.Errorf("got %d %q, want the relay's hello", status, body)
+	}
 }
 
 // A loopback port the session has no name for stays refused, served or not: the port a name is
