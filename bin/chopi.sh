@@ -15,9 +15,11 @@ SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
 . "$SCRIPT_DIR/../.internal/claude-context-reads.sh"
 . "$SCRIPT_DIR/../.internal/write-targets.sh"
 . "$SCRIPT_DIR/../.internal/preflight.sh"
+. "$SCRIPT_DIR/../.internal/loopback.sh"
 . "$SCRIPT_DIR/../.internal/session-proxy.sh"
 
-usage="usage: chopi [--config FILE] [--verbose] [--worktree NAME] <executable> [args...]
+usage="usage: chopi [--config FILE] [--verbose] [--worktree NAME] [--serve NAME]...
+             <executable> [args...]
        chopi [--config FILE] --config-paths
 
   --config FILE    use FILE as the sandbox config instead of the default
@@ -25,6 +27,10 @@ usage="usage: chopi [--config FILE] [--verbose] [--worktree NAME] <executable> [
   --verbose        enable verbose output showing chopi's sandbox setup
   --worktree NAME  create (or reuse) a git worktree named NAME under the repo's
                    .worktrees/ directory and run the command isolated to it
+  --serve NAME     let the command listen on a port picked for the repo's
+                   loopback port NAME, one of CHOPI_LOOPBACK_PORTS, which every
+                   session of the repo may connect to while this one runs;
+                   repeatable
   --config-paths   print the config files a session in this repo reads, for
                    every project and for this repo alone, and exit"
 
@@ -40,15 +46,22 @@ export TMPDIR="$CHOPI_TMPDIR"
 
 chopi_torn_down=""
 
-# On exit (normal or forced), stop the session's proxy and remove the run's temp dir. The
-# in-progress rebase/cherry-pick cleanup runs earlier and INSIDE the sandbox -- in-sandbox-wrapper.sh
-# runs it as its CLEANUP_SCRIPT_PATH so anything it triggers stays confined -- so by the time we
-# get here the sandboxed run, cleanup and all, is already done.
+# End what serves the sandboxed command, once it is done: unregister the loopback ports it served,
+# and stop the session's proxy. Does nothing the second time.
+end_session() {
+    unregister_loopback_servers
+    stop_session_proxy
+}
+
+# On exit (normal or forced), end the session and remove the run's temp dir. The in-progress
+# rebase/cherry-pick cleanup runs earlier and INSIDE the sandbox -- in-sandbox-wrapper.sh runs it
+# as its CLEANUP_SCRIPT_PATH so anything it triggers stays confined -- so by the time we get here
+# the sandboxed run, cleanup and all, is already done.
 # shellcheck disable=SC2329  # invoked via the EXIT trap below
 chopi_teardown() {
     [ -n "$chopi_torn_down" ] && return 0
     chopi_torn_down=1
-    stop_session_proxy
+    end_session
     rm -rf "$CHOPI_TMPDIR"
 }
 
@@ -118,6 +131,7 @@ main() {
     local worktree_dir=""
     local worktree_given=""
     local config_paths=""
+    local serve_names=()
 
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -129,6 +143,9 @@ main() {
             --worktree)
                 if [ "$#" -lt 2 ]; then echo "chopi: --worktree requires a name" >&2; return 1; fi
                 worktree_name="$2"; worktree_given=1; shift 2 ;;
+            --serve)
+                if [ "$#" -lt 2 ]; then echo "chopi: --serve requires a port name" >&2; return 1; fi
+                serve_names+=("$2"); shift 2 ;;
             --config-paths) config_paths=1; shift ;;
             --)         shift; break ;;
             -*)         echo "chopi: unknown option: $1" >&2; echo "$usage" >&2; return 1 ;;
@@ -150,6 +167,8 @@ main() {
     local CHOPI_SAFEHOUSE_FLAGS=()
     local CHOPI_EXTRA_ENV=()
     local CHOPI_GIT_CONFIG=()
+    # shellcheck disable=SC2034 # consumed by validate_loopback_ports and setup_loopback_ports
+    local CHOPI_LOOPBACK_PORTS=()
     # shellcheck disable=SC2034 # consumed by validate_write_targets
     local CHOPI_SAFE_WRITE_TARGETS=()
     local CHOPI_NETWORK_CONFIG=""
@@ -204,7 +223,8 @@ main() {
     # starts, as the base one does.
     local ws_config_dir ws_sandbox ws_network
     { set_workspace_config_paths "$run_dir" && refuse_legacy_network_files "$ws_config_dir" \
-        && load_workspace_sandbox_config "$ws_sandbox"; } \
+        && load_workspace_sandbox_config "$ws_sandbox" \
+        && validate_loopback_ports "${serve_names[@]+"${serve_names[@]}"}"; } \
         || { echo "chopi: refusing to run" >&2; return 1; }
     preflight_proxy_config_links "$CHOPI_NETWORK_CONFIG" "$ws_network" || return $?
 
@@ -237,6 +257,14 @@ main() {
         echo "chopi: network: the base config, plus this repo's own in $ws_config_dir" >&2
     fi
 
+    if [ "${#CHOPI_LOOPBACK_PORTS[@]}" -gt 0 ]; then
+        local ws_name
+        { ws_name="$(workspace_name "$run_dir")" \
+            && setup_loopback_ports "$LOOPBACK_SERVING_ROOT/$ws_name" \
+                "${serve_names[@]+"${serve_names[@]}"}"; } \
+            || { echo "chopi: refusing to run" >&2; return 1; }
+    fi
+
     local context_flags=()
     local cmd_argv=("$@")
     if is_claude_command "$1"; then
@@ -257,6 +285,7 @@ main() {
     # for it; it starts as chopi goes on with the rest of its setup, and nothing reaches it before
     # the sandbox starts.
     launch_session_proxy "$CHOPI_NETWORK_CONFIG" "$verbose" "$CHOPI_USER_TMPDIR" "$ws_network" \
+        "${LOOPBACK_PROXY_ARGS[@]+"${LOOPBACK_PROXY_ARGS[@]}"}" \
         || { echo "chopi: refusing to run without the proxy" >&2; return 1; }
     [ -n "$verbose" ] && echo "chopi: the proxy logs to $SESSION_PROXY_LOG" >&2
 
@@ -328,10 +357,11 @@ main() {
     local gh_env=()
     readarray -t gh_env <<< "$gh_env_text"
 
-    # Open Seatbelt network holes to the session's proxy endpoints.
+    # Open Seatbelt network holes to the session's proxy endpoints, and the loopback ports it serves.
     local proxy_net_profile
     proxy_net_profile="$(new_profile proxy-net write_proxy_network_profile \
-        "$SESSION_PROXY_PORT" "$SESSION_RELAY_PORT" "$SESSION_GH_SOCK")" || return 1
+        "$SESSION_PROXY_PORT" "$SESSION_RELAY_PORT" "$SESSION_GH_SOCK" \
+        "${LOOPBACK_SERVED_PORTS[@]+"${LOOPBACK_SERVED_PORTS[@]}"}")" || return 1
 
     local proxy="http://127.0.0.1:$SESSION_PROXY_PORT"
 
@@ -365,6 +395,7 @@ main() {
         -- \
         "${CHOPI_EXTRA_ENV[@]+"${CHOPI_EXTRA_ENV[@]}"}" \
         "${queue_env[@]+"${queue_env[@]}"}" \
+        "${LOOPBACK_ENV[@]+"${LOOPBACK_ENV[@]}"}" \
         CHOPI_DIR="$CHOPI_DIR" \
         CHOPI_GITHUB_RELAY_PORT="$SESSION_RELAY_PORT" \
         CHOPI_PROXY_LOG="$SESSION_PROXY_LOG" \
@@ -384,7 +415,7 @@ main() {
     if [ -n "$chopi_int_noted" ] && [ "$rc" -eq 130 ]; then
         chopi_on_signal INT
     fi
-    stop_session_proxy
+    end_session
 
     if [ -n "$worktree_dir" ] && [ -t 2 ]; then
         {

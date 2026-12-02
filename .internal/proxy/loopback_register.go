@@ -63,7 +63,8 @@ type loopbackRegistrar struct {
 
 // newLoopbackRegistrar returns the registrar chopi uses. Its ports are below macOS's ephemeral
 // range (49152-65535), where the system picks ports for outgoing connections, and above the usual
-// fixed ports of dev servers.
+// fixed ports of dev servers. They must also stay clear of the ports that stand for names a
+// session doesn't serve, from LOOPBACK_SESSION_PORT_BASE in loopback.sh.
 func newLoopbackRegistrar() loopbackRegistrar {
 	return loopbackRegistrar{
 		minPort: 30000, maxPort: 39999,

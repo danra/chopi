@@ -59,7 +59,8 @@ type options struct {
 }
 
 // loopbackPortName is a loopback port name: a lowercase letter, then at most 31 lowercase letters,
-// digits or underscores. So it is also safe as a file name in the serving dir.
+// digits or underscores. So it is also safe as a file name in the serving dir. chopi checks the
+// same grammar, in validate_loopback_ports in .internal/loopback.sh.
 var loopbackPortName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
 // parseOptions parses args (without the program name): chopi's flags, then "--" and smokescreen's.

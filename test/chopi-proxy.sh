@@ -439,6 +439,22 @@ assert_eq "$loopback_rules" '(allow network-bind (local ip "localhost:24001"))
 (allow network-inbound (local ip "localhost:24002"))' \
     "  -> and after those, the loopback ports served: each listens and accepts, but connects only through the proxy"
 
+for name in marimo a dev_server2 abcdefghijklmnopqrstuvwxyz012345; do
+    CHOPI_LOOPBACK_PORTS=("$name")
+    assert_succeed --desc "loopback port name '$name' -> accepted" validate_loopback_ports
+done
+for name in "" 2718 Marimo my-app "a b" _x abcdefghijklmnopqrstuvwxyz0123456; do
+    CHOPI_LOOPBACK_PORTS=(marimo "$name")
+    assert_fail --desc "loopback port name '$name' -> refused" validate_loopback_ports
+    assert_contains "$out" "'$name'" "  -> naming it"
+done
+CHOPI_LOOPBACK_PORTS=(marimo web)
+assert_fail --desc "--serve of a name not in CHOPI_LOOPBACK_PORTS -> refused" \
+    validate_loopback_ports web nope
+assert_contains "$out" "--serve nope" "  -> naming it"
+assert_succeed --desc "--serve of names in CHOPI_LOOPBACK_PORTS -> accepted" \
+    validate_loopback_ports web marimo
+
 
 # ---------------------------------------------------------------------------
 echo "register_loopback_server (a --serve session, for the proxies to know it)"
@@ -465,6 +481,46 @@ fi
 SMOKESCREEN_BIN="$TMPDIR/missing" assert_fail --desc "with the proxy binary not built -> refused" \
     register_loopback_server "$serving" web
 assert_contains "$out" "Build it" "  -> saying to build it"
+
+
+# ---------------------------------------------------------------------------
+echo "setup_loopback_ports (what a session gets for the repo's loopback ports)"
+# ---------------------------------------------------------------------------
+# setup [SERVE_NAME...] -- print what setup_loopback_ports sets for the ports web and dev_api, web
+# given twice, each served on 34030. Then, unregister as teardown does.
+setup() {
+    (
+        mkdir -p "$serving"
+        # shellcheck disable=SC2329 # setup_loopback_ports calls this.
+        register_loopback_server() {
+            arity 2
+            local dir="$1" name="$2"
+            : >"$dir/$name" && echo 34030
+        }
+        CHOPI_LOOPBACK_PORTS=(web web dev_api)
+        setup_loopback_ports "$serving" "$@" 2>/dev/null || exit
+        echo "env: ${LOOPBACK_ENV[*]}"
+        echo "proxy: ${LOOPBACK_PROXY_ARGS[*]}"
+        echo "served: ${LOOPBACK_SERVED_PORTS[*]-}"
+        unregister_loopback_servers
+        [ ! -e "$serving/dev_api" ] || echo "dev_api still registered"
+        # Another chopi serving it next, before teardown unregisters again.
+        : >"$serving/dev_api"
+        unregister_loopback_servers
+    )
+}
+web_port="$LOOPBACK_SESSION_PORT_BASE"
+api_port="$((LOOPBACK_SESSION_PORT_BASE + 1))"
+assert_eq "$(setup)" "env: CHOPI_PORT_WEB=$web_port CHOPI_PORT_DEV_API=$api_port CHOPI_SERVE=
+proxy: --serving-dir $serving --loopback-port web=$web_port --loopback-port dev_api=$api_port
+served: " "a session serving none knows each distinct name by its fixed port, the base plus its place"
+rm -f "$serving/dev_api"
+: >"$serving/web"
+assert_eq "$(setup dev_api)" "env: CHOPI_PORT_WEB=$web_port CHOPI_PORT_DEV_API=34030 CHOPI_SERVE=dev_api
+proxy: --serving-dir $serving --loopback-port web=$web_port --loopback-port dev_api=34030
+served: 34030" "  -> and one it serves by the port registered for it"
+assert_eq "$(ls "$serving")" "dev_api
+web" "  -> unregistering removes its registration alone, and only once, leaving another chopi's"
 
 
 # ---------------------------------------------------------------------------
