@@ -12,6 +12,9 @@ package main
 //
 // The check runs as the proxy dials, for each connection, as the proxy's config can't follow a
 // server starting and stopping.
+//
+// The session's git relay, also on loopback, the proxy connects to as it is: the proxy listens on
+// it itself, so nothing else can take it.
 
 import (
 	"bytes"
@@ -34,10 +37,12 @@ import (
 
 // loopbackPorts are the repo's loopback ports, the session's port for each name, with the dir
 // their servers register in: DIR/NAME holds "PID PORT", the PID of the chopi serving NAME and the
-// port it listens on, written as that chopi starts serving it, and removed as it ends.
+// port it listens on, written as that chopi starts serving it, and removed as it ends. relay is
+// the port of the session's git relay.
 type loopbackPorts struct {
 	names      map[int]string
 	servingDir string
+	relay      int
 	// listeners returns the PIDs of the processes listening on a TCP port, on any address.
 	listeners func(ctx context.Context, port int) ([]int, error)
 	// process returns a process's parent and its start time, or an error if there is no such
@@ -46,9 +51,9 @@ type loopbackPorts struct {
 }
 
 // newLoopbackPorts returns the loopback ports, names giving each port's name, with servingDir
-// their registrations' dir.
-func newLoopbackPorts(names map[int]string, servingDir string) *loopbackPorts {
-	return &loopbackPorts{names: names, servingDir: servingDir, listeners: tcpListeners, process: processInfo}
+// their registrations' dir, and relay the git relay's port.
+func newLoopbackPorts(names map[int]string, servingDir string, relay int) *loopbackPorts {
+	return &loopbackPorts{names: names, servingDir: servingDir, relay: relay, listeners: tcpListeners, process: processInfo}
 }
 
 // useWith has conf let requests reach the loopback ports, besides what its EgressACL allows: its
@@ -56,11 +61,15 @@ func newLoopbackPorts(names map[int]string, servingDir string) *loopbackPorts {
 // dial connects to the port a server of the repo's serves them on (dial).
 func (l *loopbackPorts) useWith(conf *smokescreen.Config) {
 	conf.EgressACL = loopbackDecider{l, conf.EgressACL}
-	for port := range l.names {
+	allow := func(port int) {
 		conf.AllowRanges = append(conf.AllowRanges, smokescreen.RuleRange{
 			Net:  net.IPNet{IP: net.IPv4(127, 0, 0, 1), Mask: net.CIDRMask(32, 32)},
 			Port: port,
 		})
+	}
+	allow(l.relay)
+	for port := range l.names {
+		allow(port)
 	}
 	conf.ProxyDialTimeout = l.dial
 }
@@ -74,13 +83,14 @@ type loopbackDecider struct {
 
 func (d loopbackDecider) Decide(args acl.DecideArgs) (acl.Decision, error) {
 	if d.ports.allows(args) {
-		return acl.Decision{Result: acl.Allow, Reason: "a loopback port of the repo's, connected to only while served"}, nil
+		return acl.Decision{Result: acl.Allow, Reason: "the git relay, or a loopback port of the repo's, connected to only while served"}, nil
 	}
 	return d.rules.Decide(args)
 }
 
-// allows reports whether args ask for a loopback port by 127.0.0.1 or localhost, which the rules
-// would deny, as no network config allows them. Whether to connect is for the dial to decide.
+// allows reports whether args ask for a loopback port, or the relay, by 127.0.0.1 or localhost,
+// which the rules would deny, as no network config allows them. Whether to connect to a loopback
+// port is for the dial to decide.
 func (l *loopbackPorts) allows(args acl.DecideArgs) bool {
 	if args.Req == nil {
 		return false
@@ -94,7 +104,7 @@ func (l *loopbackPorts) allows(args acl.DecideArgs) bool {
 	}
 	port, _ := strconv.Atoi(portText)
 	_, ok := l.names[port]
-	return ok
+	return ok || port == l.relay
 }
 
 // dial is smokescreen's dial, as it would dial without one, but for a loopback port, which it
