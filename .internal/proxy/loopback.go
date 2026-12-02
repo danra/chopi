@@ -37,8 +37,8 @@ import (
 
 // loopbackPorts are the repo's loopback ports, the session's port for each name, with the dir
 // their servers register in: DIR/NAME holds "PID PORT", the PID of the chopi serving NAME and the
-// port it listens on, written as that chopi starts serving it, and removed as it ends. relay is
-// the port of the session's git relay.
+// port it listens on, written as that chopi starts serving it (see loopback_register.go), and
+// removed as it ends. relay is the port of the session's git relay.
 type loopbackPorts struct {
 	names      map[int]string
 	servingDir string

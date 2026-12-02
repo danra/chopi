@@ -13,6 +13,7 @@ trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 CHOPI_RUN_DIR="$TMPDIR/chopi"
 
 . "$repo/.internal/util.sh"
+. "$repo/.internal/loopback.sh"
 . "$repo/test/lib.sh"
 . "$repo/.internal/classify-log.sh"
 . "$repo/.internal/session-proxy.sh"
@@ -440,6 +441,33 @@ assert_eq "$loopback_rules" '(allow network-bind (local ip "localhost:24001"))
 
 
 # ---------------------------------------------------------------------------
+echo "register_loopback_server (a --serve session, for the proxies to know it)"
+# ---------------------------------------------------------------------------
+# Print the permissions of PATH, in octal.
+#
+# usage: perms PATH
+perms() { arity 1; local path="$1"; stat -f %Lp "$path"; }
+
+serving="$LOOPBACK_SERVING_ROOT/repo-a"
+if [ -x "$SMOKESCREEN_BIN" ]; then
+    assert_succeed --desc "registering a name served succeeds, making the serving dir" \
+        register_loopback_server "$serving" marimo
+    port="$out"
+    assert_eq "$(cat "$serving/marimo")" "$$ $port" "  -> the file named for it holding this chopi's PID and the port printed"
+    assert_eq "$(perms "$PROXY_RUN_DIR")" "700" "  -> in the run dir, made ours alone"
+    assert_fail --desc "registering a name a running chopi serves -> refused" \
+        register_loopback_server "$serving" marimo
+    assert_contains "$out" "--serve marimo: chopi process $$ already serves it" "  -> saying so"
+    rm "$serving/marimo"
+else
+    echo "  SKIP: proxy binary not built at $SMOKESCREEN_BIN (run: make build)"
+fi
+SMOKESCREEN_BIN="$TMPDIR/missing" assert_fail --desc "with the proxy binary not built -> refused" \
+    register_loopback_server "$serving" web
+assert_contains "$out" "Build it" "  -> saying to build it"
+
+
+# ---------------------------------------------------------------------------
 echo "the proxy's run dir is out of the sandbox's reach, whatever else is granted"
 # ---------------------------------------------------------------------------
 run_dir_t="$TMPDIR/home dir/.chopi/run"
@@ -677,7 +705,6 @@ assert_absent "$TMPDIR/opt-value" "  -> with nothing started"
 # ---------------------------------------------------------------------------
 echo "make_private_dir (the run dir holding the token-bearing socket is ours alone)"
 # ---------------------------------------------------------------------------
-perms() { local path="$1"; stat -f %Lp "$path"; }
 priv="$TMPDIR/private"
 assert_succeed --desc "a missing dir is created" make_private_dir "$priv"
 assert_eq "$(perms "$priv")" "700" "  -> private"

@@ -37,7 +37,9 @@ SMOKESCREEN_BIN="$CHOPI_DIR/.internal/proxy/chopi-smokescreen"
 # ports and serves the GitHub API relay's socket: run/ under ~/.chopi, which the sandbox can neither
 # read nor write. Not under TMPDIR, which it can write: the ports decide which holes chopi opens, so
 # a sandboxed command -- another session's, say -- that rewrote them would aim the session's holes,
-# and HTTP_PROXY, at a local service of its choosing.
+# and HTTP_PROXY, at a local service of its choosing. The sessions serving loopback ports register
+# in it too (LOOPBACK_SERVING_ROOT), as a command that rewrote a registration could pass a process
+# of its own as a port's server.
 #
 # CHOPI_RUN_DIR moves it, and PROXY_CONFIG_DIR with it, for the tests alone, to keep them apart from
 # the user's sessions: to its run/, which chopi makes private (make_private_dir), leaving the dir

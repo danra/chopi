@@ -716,6 +716,8 @@ func main() {
 		switch os.Args[1] {
 		case migrateNetworkCommand:
 			os.Exit(runMigrateNetwork(os.Args[2:], os.Stderr))
+		case registerLoopbackCommand:
+			os.Exit(runRegisterLoopback(os.Args[2:], os.Stdout, os.Stderr))
 		case setsidCommand:
 			runSetsid(os.Args[2:])
 		}
