@@ -15,6 +15,7 @@ trap 'rm -rf "$TMPDIR"' EXIT
 CHOPI_RUN_DIR="$TMPDIR/chopi"
 
 . "$repo/.internal/util.sh"
+. "$repo/.internal/loopback.sh"
 . "$repo/test/lib.sh"
 . "$repo/.internal/classify-log.sh"
 . "$repo/.internal/session-proxy.sh"
@@ -440,6 +441,79 @@ assert_eq "$loopback_rules" '(allow network-bind (local ip "localhost:24001"))
 (allow network-bind (local ip "localhost:24002"))
 (allow network-inbound (local ip "localhost:24002"))' \
     "  -> and after those, the loopback ports served: each listens and accepts, but connects only through the proxy"
+
+
+# ---------------------------------------------------------------------------
+echo "register_loopback_server (a --serve session, for the proxies to know it)"
+# ---------------------------------------------------------------------------
+ports_cfg="$TMPDIR/ports-config"
+serving="$ports_cfg/workspaces/repo-a/$SERVING_DIR_NAME"
+serving_b="$ports_cfg/workspaces/repo-b/$SERVING_DIR_NAME"
+lock="$ports_cfg/$SERVING_DIR_NAME.lock"
+mkdir -p "$ports_cfg"
+
+# register NAME [DIR] -- register_loopback_server in repo-a's serving dir, or DIR, with every port in
+# the serving range free, but those in $taken, and the range LOOPBACK_SERVE_PORT_MIN..MAX as set.
+taken=" "
+register() {
+    (
+        # shellcheck disable=SC2329 # register_loopback_server calls this.
+        is_loopback_port_free() { case "$taken" in *" $1 "*) return 1 ;; esac; }
+        PROXY_CONFIG_DIR="$ports_cfg" register_loopback_server "${2:-$serving}" "$1"
+    )
+}
+
+p1="$(LOOPBACK_SERVE_PORT_MIN=34001 LOOPBACK_SERVE_PORT_MAX=34001 register marimo)"; st=$?
+assert_eq "$st:$p1" "0:34001" "registering a name served succeeds, making the serving dir, printing its port"
+assert_eq "$(cat "$serving/marimo")" "$$ 34001" "  -> the file named for it holding this chopi's PID and the port"
+assert_absent "$lock" "  -> the lock and staging directory removed"
+LOOPBACK_SERVE_PORT_MIN=34005 LOOPBACK_SERVE_PORT_MAX=34005 register marimo 2>/dev/null
+assert_nonzero "$?" "registering a name already registered, by this chopi even -> refused"
+
+taken=" 34002 "
+out="$(LOOPBACK_SERVE_PORT_MIN=34001 LOOPBACK_SERVE_PORT_MAX=34003 register web)"; st=$?
+assert_eq "$st:$out" "0:34003" "a port registered, or that something listens on, is skipped"
+out="$(LOOPBACK_SERVE_PORT_MIN=34001 LOOPBACK_SERVE_PORT_MAX=34003 register web "$serving_b" 2>&1)"; st=$?
+assert_nonzero "$st" "another repo's registrations count too: with no port left -> refused"
+assert_contains "$out" "--serve web: found no free port" "  -> saying so"
+assert_absent "$serving_b/web" "  -> registering nothing"
+assert_absent "$lock" "  -> the lock released even so"
+taken=" "
+
+sleep 30 & other=$!
+mkdir "$lock"
+out="$(
+    # Finish a competing claim on the first retry, after our attempt to take the lock.
+    # shellcheck disable=SC2329 # acquire_loopback_lock calls this in place of sleep.
+    sleep() {
+        printf '%s 34009\n' "$other" >"$serving/api"
+        rmdir "$lock"
+    }
+    register api 2>&1
+)"; st=$?
+assert_nonzero "$st" "a name another running chopi serves -> refused"
+assert_contains "$out" "--serve api: chopi process $other already serves it" "  -> saying so"
+assert_contains "$out" "$serving/api" "  -> naming the file to remove if it doesn't"
+assert_eq "$(cat "$serving/api")" "$other 34009" "  -> its registration left alone"
+assert_absent "$lock" "  -> and the lock released"
+out="$(LOOPBACK_SERVE_PORT_MIN=34009 LOOPBACK_SERVE_PORT_MAX=34010 register db)"
+assert_eq "$out" "34010" "another running chopi's port isn't picked"
+kill "$other"; wait "$other" 2>/dev/null
+out="$(LOOPBACK_SERVE_PORT_MIN=34009 LOOPBACK_SERVE_PORT_MAX=34009 register api)"; st=$?
+assert_eq "$st:$out" "0:34009" "a name whose registered chopi is gone -> taken over, its port with it"
+assert_eq "$(cat "$serving/api")" "$$ 34009" "  -> registering this chopi instead"
+
+mkdir "$lock"
+out="$(register cache 2>&1)"; st=$?
+assert_nonzero "$st" "with a lock never released -> refused, after waiting"
+assert_contains "$out" "left from one that crashed: remove it" "  -> telling what to do"
+rmdir "$lock"
+
+printf '1234567 34020\n' >"$serving/other"
+unregister_loopback_servers "$serving"
+assert_absent "$serving/marimo" "unregistering removes this chopi's registrations"
+assert_absent "$serving/web" "  -> all of them"
+assert_eq "$(cat "$serving/other")" "1234567 34020" "  -> leaving another chopi's alone"
 
 
 # ---------------------------------------------------------------------------

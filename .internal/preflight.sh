@@ -166,6 +166,9 @@ preflight_proxy_config_links() {
             "$PROXY_CONFIG_DIR"/workspaces/*/"$WORKSPACE_SANDBOX_CONFIG")
                 what="a repo's own sandbox config"
                 consequence="the sandboxed command could widen the sandbox of that repo's next sessions" ;;
+            "$PROXY_CONFIG_DIR"/workspaces/*/"$SERVING_DIR_NAME"/*)
+                what="a loopback port's serving registration"
+                consequence="the sandboxed command could pass a process of its own as that port's server" ;;
             *)
                 what="the proxy's config file"
                 consequence="the sandboxed command could lift its own outgoing limits, and every other session's" ;;

@@ -6,6 +6,7 @@ SHELL_SOURCES = \
 	bin/chopi-review.sh \
 	install.sh \
 	.internal/util.sh \
+	.internal/loopback.sh \
 	.internal/chopi-proxy.sh \
 	.internal/session-proxy.sh \
 	.internal/classify-log.sh \
