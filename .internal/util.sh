@@ -74,6 +74,9 @@ NETWORK_TEMPLATE="config/templates/network.template.yaml"
 # The name of a workspace's own sandbox config, in its dir, adding to the base sandbox config
 # (see load_workspace_sandbox_config).
 WORKSPACE_SANDBOX_CONFIG="sandbox.sh"
+# The dir in a workspace's own config dir where its loopback ports' servers register
+# (register_loopback_server), read by the proxy, given as --serving-dir.
+SERVING_DIR_NAME="serving"
 # The longest readable part of the name of a workspace's own config dir, before its id
 # (workspace_config_dir).
 WORKSPACE_NAME_MAX=200
