@@ -98,6 +98,23 @@ settings can be reviewed later):
 - `CHOPI_SAFE_WRITE_TARGETS`: paths you'd like to allow writing to from inside the sandbox, but
   which can't be simply trusted to be written by an agent in auto mode, requiring review outside
   of the sandbox. See [Safe write targets](#safe-write-targets) below.
+- `CHOPI_LOOPBACK_PORTS` lists names for local servers. To let a session listen on one, start it
+  with `--serve NAME`: chopi picks a free port for it, which the session gets as
+  `CHOPI_PORT_<NAME>`, and prints.
+
+  ```bash
+  chopi --serve marimo sh -c 'marimo edit --port "$CHOPI_PORT_MARIMO" nb.py'
+  ```
+
+  The repo's other sessions get a fixed port as `CHOPI_PORT_<NAME>`, which their proxy connects
+  to the port served. Clients must use the proxy via `HTTP_PROXY`. It connects only while the
+  `--serve` session runs and owns every listener on its port. Keep the server attached to that
+  session and bind it to `127.0.0.1`. Seatbelt also permits binding `0.0.0.0` on that port, which
+  exposes the server to your network.
+
+  Your browser connects directly, to the port served, which changes with each `--serve` session.
+  Pages run their scripts outside the sandbox. When the serving session ends, another process can
+  take the port and answer browser requests.
 
 Edits to `config/sandbox.sh` take effect on any following `chopi` invocations.
 
@@ -105,7 +122,8 @@ Edits to `config/sandbox.sh` take effect on any following `chopi` invocations.
 single project, put it in that repo's own `sandbox.sh` instead, in the repo's own config dir (see
 above), which adds to the base config for its sessions alone. `chopi --config-paths` prints its
 path, and a session has it in `$CHOPI_WORKSPACE_SANDBOX_CONFIG`. It's bash, like the base config, and
-may only add to `CHOPI_SAFEHOUSE_FLAGS`, `CHOPI_EXTRA_ENV` and `CHOPI_GIT_CONFIG`.
+may only add to `CHOPI_SAFEHOUSE_FLAGS`, `CHOPI_EXTRA_ENV`, `CHOPI_GIT_CONFIG` and
+`CHOPI_LOOPBACK_PORTS`.
 It's sourced in a bash of its own, with those arrays empty, so assigning one adds to it just as
 appending does. E.g.:
 
