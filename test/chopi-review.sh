@@ -268,8 +268,8 @@ review_queue "$TMPDIR/root-link/${queue##*/}" a >/dev/null
 assert_eq "$(target_log)" "root_link" "a queue asked for through a symlink to the root is reviewed"
 
 # A case-insensitive volume finds a queue typed in any case: the review reads the queue on disk.
-if [ "$(upper_case_name "$queue")" -ef "$queue" ]; then
-    for typed in "$(upper_case_name "$queue")" "$(upper_case_name "$CHOPI_PATCH_QUEUE_ROOT")/${queue##*/}"; do
+if [ "$(other_case_name "$queue")" -ef "$queue" ]; then
+    for typed in "$(other_case_name "$queue")" "$(other_case_name "$CHOPI_PATCH_QUEUE_ROOT")/${queue##*/}"; do
         reset_fixture
         queue_patch upper_queue "A rule typed loudly."
         review_queue "$typed" a >/dev/null

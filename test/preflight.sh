@@ -22,6 +22,7 @@
 #     sandboxed command may write through, whether a session uses it or not.
 #   * rule / the Seatbelt-rule emitter -- its empty-PATH refusal keeps an
 #     accidentally-empty variable from becoming a silently misapplied rule.
+#   * rule_except -- the excepted form, refusing an empty EXCEPT the same way.
 #   * ancestry_rules -- where its walk up a path's ancestry starts and stops.
 
 set -euo pipefail
@@ -704,6 +705,14 @@ assert_eq "$out" '(allow file-read* (subpath "/a b/c"))' "emits the (ACTION (MAT
 # hard-exits, so probe it in a subshell.
 ( rule 'deny file-write*' subpath '' ) >/dev/null 2>&1; st=$?
 assert_eq "$st" 2 "an empty PATH is a hard error (exit 2)"
+
+out="$(rule_except 'deny file-write*' subpath /a /a/b '/a/c "d"')"
+assert_eq "$out" '(deny file-write* (require-all (subpath "/a") (require-not (subpath "/a/b")) (require-not (subpath "/a/c \"d\""))))' \
+    "rule_except spares each EXCEPT's subpath, escaped like PATH"
+assert_eq "$(rule_except 'deny file-write*' subpath /a)" '(deny file-write* (subpath "/a"))' \
+    "  -> with none, the plain rule"
+( rule_except 'deny file-write*' subpath /a '' ) >/dev/null 2>&1; st=$?
+assert_eq "$st" 2 "  -> an empty EXCEPT is a hard error (exit 2) too"
 
 
 # ---------------------------------------------------------------------------

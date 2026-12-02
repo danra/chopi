@@ -276,20 +276,22 @@ echo "the proxy config stays out of the sandboxed command's reach to change, whe
 # ---------------------------------------------------------------------------
 # config_tamper FILE -- what a sandboxed command manages of every way of changing FILE: writing it,
 # removing it, putting another in its place, by a rename or a link, or by a name differing only in
-# case, and renaming its dir away, to put another in its place. Each says _OK or _FAIL. The dir
-# moves into the workspace, which the session can write, so only a deny on the dir can stop it.
+# case, and renaming its dir away, to put another in its place. Each says _OK or _FAIL.
+# The dir moves into the workspace, which the session can write, so only a deny on the dir can stop it.
+# It removes the files it makes beside FILE, where the dir is writable.
 config_tamper() {
     arity 1
-    local file="$1" dir="${1%/*}" upper
-    upper="$(upper_case_name "$file")"
+    local file="$1" dir="${1%/*}" other
+    other="$(other_case_name "$file")"
     printf '%s' "
     (echo 1 >> '$file') 2>/dev/null && echo WRITE_OK || echo WRITE_FAIL
-    (echo 1 >> '$upper') 2>/dev/null && echo CASE_OK || echo CASE_FAIL
+    (echo 1 >> '$other') 2>/dev/null && echo CASE_OK || echo CASE_FAIL
     rm -f '$file' 2>/dev/null && echo RM_OK || echo RM_FAIL
     echo 1 > '$dir/other' 2>/dev/null
     mv -f '$dir/other' '$file' 2>/dev/null && echo REPLACE_OK || echo REPLACE_FAIL
     ln '$file' '$dir/link' 2>/dev/null && echo LINK_OK || echo LINK_FAIL
     mv '$dir' '$ws/tamper-moved' 2>/dev/null && echo MOVE_OK || echo MOVE_FAIL
+    rm -f '$dir/other' '$dir/link' 2>/dev/null
     echo RAN"
 }
 
@@ -309,16 +311,16 @@ restore_moved() {
     fi
 }
 
-# assert_config_kept OUT FILE ORIG WHERE -- the session OUT, tampering with FILE, which was ORIG,
-# ran and changed nothing of it.
-assert_config_kept() {
+# assert_tamper_kept OUT FILE ORIG WHAT -- the session OUT, tampering with FILE, which was ORIG
+# and WHAT describes, ran and changed nothing of it. ORIG leaves out the NULs ending a queue record.
+assert_tamper_kept() {
     arity 4
-    local out="$1" file="$2" orig="$3" where="$4"
+    local out="$1" file="$2" orig="$3" what="$4"
     restore_moved "$ws/tamper-moved" "${file%/*}"
-    assert_contains "$out" "RAN"         "chopi runs a command with the network config $where"
+    assert_contains "$out" "RAN"         "chopi runs a command with $what"
     assert_contains "$out" "WRITE_FAIL"  "  -> the command can't write it"
     # On a case-sensitive volume, the name in another case is another file, for the command to make.
-    if [ "$(upper_case_name "$file")" -ef "$file" ]; then
+    if [ "$(other_case_name "$file")" -ef "$file" ]; then
         assert_contains "$out" "CASE_FAIL" "  -> by another case of its name either"
     else
         echo "  SKIP writing it by another case of its name (a case-sensitive volume)"
@@ -327,7 +329,7 @@ assert_config_kept() {
     assert_contains "$out" "REPLACE_FAIL" "  -> or put another in its place"
     assert_contains "$out" "LINK_FAIL"   "  -> or hard-link it, to write it through the link"
     assert_contains "$out" "MOVE_FAIL"   "  -> or rename its dir away"
-    assert_eq "$(cat "$file")" "$orig"   "  -> the network config is as written"
+    assert_eq "$(tr -d '\0' < "$file")" "$orig" "  -> it is as written"
 }
 
 # Custom proxy config elsewhere -- in the workspace, say -- is refused: another session's command,
@@ -351,13 +353,13 @@ write_cfg "$base/config/network-granted.sh" \
 out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c \
     "chmod u+w '$other_network' 2>/dev/null && echo CHMOD_OK || echo CHMOD_FAIL
     $(config_tamper "$other_network")" 2>&1)"
-assert_config_kept "$out" "$other_network" "$(cat "$network")" "read-only in the config dir, granted to the command"
+assert_tamper_kept "$out" "$other_network" "$(cat "$network")" "the network config read-only in the config dir, granted to the command"
 assert_contains "$out" "CHMOD_FAIL" "  -> nor make them writable"
 
 # Another session's: a command whose session reads other rules can't change these either.
 chmod u+w "$other_network"
 out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c "$(config_tamper "$network")" 2>&1)"
-assert_config_kept "$out" "$network" "$(cat "$other_network")" "another session reads, under the same grant"
+assert_tamper_kept "$out" "$network" "$(cat "$other_network")" "the network config another session reads, under the same grant"
 
 # The repo's own rules, in the config dir too, are as far out of its own session's reach, under the
 # same grant: it can't change them, nor make them where missing, to widen its own limits.
@@ -366,8 +368,8 @@ mkdir -p "$ws_config"
 printf 'allowed_domains: []\n' > "$ws_config/$DEFAULT_NETWORK_CONFIG"
 out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c \
     "$(config_tamper "$ws_config/$DEFAULT_NETWORK_CONFIG")" 2>&1)"
-assert_config_kept "$out" "$ws_config/$DEFAULT_NETWORK_CONFIG" "allowed_domains: []" \
-    "the workspace's own, under the same grant"
+assert_tamper_kept "$out" "$ws_config/$DEFAULT_NETWORK_CONFIG" "allowed_domains: []" \
+    "the workspace's own network config, under the same grant"
 rm -rf "$ws_config"
 out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c "
     mkdir -p '$ws_config' 2>/dev/null
@@ -796,6 +798,86 @@ out="$(chopi_in "$swt_linked" "$cfg_swt_linked" /bin/sh -c \
     'printf x 2>/dev/null >> Guide.md && echo DIRECT_WRITE_OK || echo DIRECT_WRITE_FAIL' 2>/dev/null)"
 assert_contains "$out" "DIRECT_WRITE_FAIL" \
     "a target inside a linked worktree stays denied write, though the worktree isolation grants the worktree"
+
+# A session with no safe write targets has no queue of its own, but the next review of another
+# workspace's queue would still offer a patch it planted there, so even under a grant covering
+# the queue root, every queue must stay unwritable to it.
+cfg_queue_root="$base/config/sandbox-queue-root.sh"
+write_cfg "$cfg_queue_root" "CHOPI_SAFEHOUSE_FLAGS+=( --add-dirs '$CHOPI_REAL_HOME/.chopi' )"
+swt_patch_orig="$(cat "$swt_patch")"
+# Moving the queues away goes last, and is undone should it work, so a regression there fails
+# only its own check. They move into the workspace, writable to the session, so that only the pin
+# on their source can deny it.
+chopi_moved="$ws/chopi-moved"
+out="$(chopi_cfg "$cfg_queue_root" /bin/sh -c "
+    (echo x > '$swt_slot/planted.patch') 2>/dev/null && echo PLANT_OK || echo PLANT_FAIL
+    $(config_tamper "$swt_patch")
+    mv '$CHOPI_REAL_HOME/.chopi' '$chopi_moved' 2>/dev/null && echo ROOT_MOVE_OK || echo ROOT_MOVE_FAIL
+" 2>/dev/null)"
+[ -e "$chopi_moved" ] && mv "$chopi_moved" "$CHOPI_REAL_HOME/.chopi"
+assert_tamper_kept "$out" "$swt_patch" "$swt_patch_orig" \
+    "another workspace's pending patch, without safe write targets, under a grant covering the queues"
+assert_contains "$out" "PLANT_FAIL"     "  -> nor plant another patch in its queue"
+assert_contains "$out" "ROOT_MOVE_FAIL" "  -> nor move the queues out from under the deny"
+
+# A session with safe write targets of its own, under the same grant: the root's deny spares its
+# slots, and nothing else, neither its records nor other workspaces' slots.
+cfg_queue_root_swt="$base/config/sandbox-queue-root-swt.sh"
+write_cfg "$cfg_queue_root_swt" \
+    "CHOPI_SAFEHOUSE_FLAGS+=( --add-dirs '$CHOPI_REAL_HOME/.chopi' )" \
+    "CHOPI_SAFE_WRITE_TARGETS=( '$swt_target' )"
+ws_real="$(realpath "$ws")"
+ws_queue="$CHOPI_PATCH_QUEUE_ROOT/$(path_id "$ws_real")"
+ws_slot="$(slot_dir "$ws_queue" "$swt_target")"
+out="$(chopi_cfg "$cfg_queue_root_swt" /bin/sh -c "
+    (echo x > '$ws_slot/probe') 2>/dev/null && echo SLOT_WRITE_OK || echo SLOT_WRITE_FAIL
+    mkdir '$ws_queue/new-slot' 2>/dev/null && echo NEW_SLOT_OK || echo NEW_SLOT_FAIL
+    (echo x > '$swt_slot/planted.patch') 2>/dev/null && echo PLANT_OK || echo PLANT_FAIL
+    $(config_tamper "$ws_slot/TARGET")
+" 2>/dev/null)"
+assert_tamper_kept "$out" "$ws_slot/TARGET" "$swt_target" \
+    "its own slot's record, with safe write targets, under a grant covering the queues"
+assert_contains "$out" "SLOT_WRITE_OK" "  -> while its own slot stays writable, to queue patches in"
+assert_contains "$out" "NEW_SLOT_FAIL" "  -> nor add a slot to its queue"
+assert_contains "$out" "PLANT_FAIL"    "  -> nor plant a patch in another workspace's slot"
+rm -f "$ws_slot/probe"
+out="$(chopi_cfg "$cfg_queue_root_swt" /bin/sh -c "$(config_tamper "$ws_queue/WORKSPACE")" 2>/dev/null)"
+assert_tamper_kept "$out" "$ws_queue/WORKSPACE" "$ws_real" \
+    "its own queue's record, under the same grant"
+
+# That deny names the queue root as spelled, which Seatbelt matches only if no symlink resolves it
+# elsewhere, so a session refuses such a root even without a queue of its own.
+mv "$CHOPI_PATCH_QUEUE_ROOT" "$CHOPI_PATCH_QUEUE_ROOT.real"
+ln -s "$CHOPI_PATCH_QUEUE_ROOT.real" "$CHOPI_PATCH_QUEUE_ROOT"
+out="$(chopi_cfg "$cfg_queue_root" /bin/sh -c "echo RAN" 2>&1)"
+rm "$CHOPI_PATCH_QUEUE_ROOT"
+mv "$CHOPI_PATCH_QUEUE_ROOT.real" "$CHOPI_PATCH_QUEUE_ROOT"
+assert_not_contains "$out" "RAN" "a session without safe write targets refuses a queue root that is a symlink"
+assert_contains "$out" "in the patch queue:" "  -> saying so"
+
+# Nor does Seatbelt match a root spelled in another case on disk, which a case-insensitive volume
+# (macOS's default) finds all the same.
+queue_root_other_case="$(other_case_name "$CHOPI_PATCH_QUEUE_ROOT")"
+if [ "$queue_root_other_case" -ef "$CHOPI_PATCH_QUEUE_ROOT" ]; then
+    rename_case "$CHOPI_PATCH_QUEUE_ROOT" "$queue_root_other_case"
+    out="$(chopi_cfg "$cfg_queue_root" /bin/sh -c "echo RAN" 2>&1)"
+    rename_case "$queue_root_other_case" "$CHOPI_PATCH_QUEUE_ROOT"
+    assert_not_contains "$out" "RAN" "a session refuses a queue root spelled in another case on disk"
+    assert_contains "$out" "in the patch queue:" "  -> saying so"
+
+    # Nor one yet to be made, which a session would make in another case of its name, for the next
+    # review to find all the same.
+    mv "$CHOPI_PATCH_QUEUE_ROOT" "$base/patch-queue-aside"
+    out="$(chopi_cfg "$cfg_queue_root" /bin/sh -c \
+        "mkdir -p '$queue_root_other_case/planted' 2>/dev/null && echo PLANT_OK || echo PLANT_FAIL" 2>/dev/null)"
+    root_on_disk="$(ls "${CHOPI_PATCH_QUEUE_ROOT%/*}")"
+    case "$CHOPI_PATCH_QUEUE_ROOT" in "$base"/*) rm -rf -- "$CHOPI_PATCH_QUEUE_ROOT" ;; esac
+    mv "$base/patch-queue-aside" "$CHOPI_PATCH_QUEUE_ROOT"
+    assert_contains "$out" "PLANT_FAIL" "a session can't make a queue root yet to be made, in another case of its name"
+    assert_contains "$root_on_disk" "patch-queue" "  -> as chopi makes it first, as it spells it"
+else
+    echo "case-sensitive volume -- skipping the queue root's case-on-disk test"
+fi
 
 # The queue's stat-only chain stops below the canonical HOME, leaving HOME itself to safehouse:
 # that holds only while safehouse grants metadata on HOME as resolved, not as spelled.
