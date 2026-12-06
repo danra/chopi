@@ -148,7 +148,7 @@ echo "known denies (denylist matches: quiet, once per host, no notification)"
 # ---------------------------------------------------------------------------
 # A deny whose decision_reason is smokescreen's denylist verdict is one the user asked for
 # by listing the host: it gets a single plain "deny(known)" line per host per session --
-# no deny hook -- and every other deny stays exactly as loud as before.
+# no deny hook. A deny of no named kind stays loud.
 known_deny='{"allow":false,"decision_reason":"host matched rule in global deny list","requested_host":"tele.example:443","time":"T"}'
 unknown_deny='{"allow":false,"decision_reason":"default rule policy used","requested_host":"tele.example:443","time":"T2"}'
 
@@ -158,13 +158,13 @@ assert_eq "$out" "[chopi-proxy.sh] deny(known)  tele.example:443  @ T" "known de
 out="$(printf '%s\n' "$unknown_deny" | classify)"
 assert_eq "$out" "[chopi-proxy.sh] DENY  tele.example:443  @ T2" "a deny with any other decision_reason -> loud DENY as before"
 
-# The deny hook (the macOS notification in the live proxy) fires for unknown denies only.
+# The deny hook (the macOS notification in the live proxy) never fires for known denies.
 # record_hook stands in for each hook in turn.
-record_hook() { arity 1; printf 'HOOK:%s\n' "$1"; }
+record_hook() { arity 2; printf 'HOOK(%s):%s\n' "$1" "$2"; }
 out="$(printf '%s\n' "$known_deny" | classify_log "chopi-proxy.sh" record_hook "" false)"
-assert_not_contains "$out" "HOOK:" "known deny does NOT fire the deny hook (no notification)"
+assert_not_contains "$out" "HOOK(" "known deny does NOT fire the deny hook (no notification)"
 out="$(printf '%s\n' "$unknown_deny" | classify_log "chopi-proxy.sh" record_hook "" false)"
-assert_contains "$out" "HOOK:tele.example:443" "unknown deny still fires the deny hook"
+assert_contains "$out" "HOOK():tele.example:443" "unknown deny still fires the deny hook"
 
 # Once per host per session: a repeat is silent, a different host gets its own line.
 out="$(printf '%s\n' "$known_deny" "$known_deny" | classify)"
@@ -175,7 +175,7 @@ out="$(printf '%s\n' "$known_deny" "$known_deny_other" | classify)"
 assert_eq "$out" "[chopi-proxy.sh] deny(known)  tele.example:443  @ T
 [chopi-proxy.sh] deny(known)  other.example:443  @ T3" "known denies of two different hosts -> one line each"
 
-# The seen-set only mutes known denies: the same host denied again by another rule is loud.
+# The seen-set is keyed by kind: the same host denied again by another rule is loud.
 # (reachable since the rules hot-reload: an edit mid-session can remove a known deny entry, so it's now unknown)
 out="$(printf '%s\n' "$known_deny" "$unknown_deny" | classify)"
 assert_eq "$out" "[chopi-proxy.sh] deny(known)  tele.example:443  @ T
@@ -194,21 +194,21 @@ out="$(printf '%s\n' "$real_line" | classify)"
 assert_eq "$out" "[chopi-proxy.sh] deny(known)  http-intake.logs.us5.datadoghq.com:443  @ 2026-07-05T22:44:20-07:00" \
     "a real smokescreen denylist line -> deny(known)"
 
-# Fail-safe under the live proxy's `set -e`: if known-deny.jq itself fails we can't tell
-# known from unknown, so the deny goes the LOUD path -- a broken classifier must never
+# Fail-safe under the live proxy's `set -e`: if deny-kind.jq itself fails we can't tell
+# the deny's kind, so the deny goes the LOUD path -- a broken classifier must never
 # mute an alert -- and the loop survives to process later lines.
 poison_filter="$(mktemp)"
 printf '%s\n' 'error("simulated jq failure")' > "$poison_filter"
 out="$(
     set -euo pipefail
     # shellcheck disable=SC2030 # deliberately subshell-local: the real filter must survive for later tests
-    KNOWN_DENY_FILTER="$poison_filter"
+    DENY_KIND_FILTER="$poison_filter"
     printf '%s\n' "$known_deny" '{"allow":false,"requested_host":"late.example","time":"T"}' \
         | classify_log "chopi-proxy.sh" "" "" false
 )"
 assert_eq "$out" "[chopi-proxy.sh] DENY  tele.example:443  @ T
 [chopi-proxy.sh] DENY  late.example  @ T" \
-    "a known-deny.jq failure -> the deny surfaces LOUD and the loop continues (under set -e)"
+    "a deny-kind.jq failure -> the deny surfaces LOUD and the loop continues (under set -e)"
 
 
 # ---------------------------------------------------------------------------
@@ -232,9 +232,9 @@ assert_eq "$out" "[chopi-proxy.sh] deny(address)  chatgpt.com:443  @ T
 
 out="$(printf '%s\n' "$address_deny" "$address_deny" "$address_deny_other" \
     | classify_log "chopi-proxy.sh" record_hook "" false)"
-assert_eq "$(printf '%s\n' "$out" | grep -c '^HOOK:')" "2" "the deny hook fires once per address-denied host"
-assert_contains "$out" "HOOK:chatgpt.com:443" "  -> for the first host"
-assert_contains "$out" "HOOK:api.openai.com:443" "  -> and for the second"
+assert_eq "$(printf '%s\n' "$out" | grep -c '^HOOK(')" "2" "the deny hook fires once per address-denied host"
+assert_contains "$out" "HOOK(address):chatgpt.com:443" "  -> for the first host, naming the kind"
+assert_contains "$out" "HOOK(address):api.openai.com:443" "  -> and for the second"
 
 # Only address denies of the host are muted: an ACL deny of it stays loud.
 address_then_acl='{"allow":false,"decision_reason":"default rule policy used","requested_host":"chatgpt.com:443","time":"T3"}'
@@ -325,15 +325,15 @@ assert_contains "$out" "HOOK:ok $ws_ok" "a workspace config reload fires the rel
 
 
 # ---------------------------------------------------------------------------
-echo "log classifier building blocks (connection-request / deny-host / known-deny)"
+echo "log classifier building blocks (connection-request / deny-host / deny-kind)"
 # ---------------------------------------------------------------------------
 # The building blocks, each on its own. connection-request.jq gates the chain; deny-host.jq
 # is the single security-critical step that decides denied-or-not and names the host;
-# known-deny.jq decides whether a deny may go the quiet route.
+# deny-kind.jq names the deduplicated kinds of deny.
 conn()       { jq -R -r -f "$CONNECTION_FILTER"; }
 deny_host()  { jq -R -r -f "$DENY_HOST_FILTER"; }
 # shellcheck disable=SC2031 # the poison test above overrode this in a subshell on purpose; here it is intact
-known_deny() { jq -R -r -f "$KNOWN_DENY_FILTER"; }
+deny_kind()  { jq -R -r -f "$DENY_KIND_FILTER"; }
 
 assert_eq "$(printf '%s\n' '{"allow":false,"requested_host":"e.com"}' | conn)" "1"  "deny is a connection request"
 assert_eq "$(printf '%s\n' '{"allow":true,"requested_host":"ok.com"}' | conn)" "1"  "allow is a connection request"
@@ -394,21 +394,28 @@ assert_eq "$(printf '%s\n' '{"allow":false,"requested_host":""}' | deny_host)"  
 assert_eq "$(printf '%s\n' '{"allow":false,"requested_host":"\n"}' | deny_host)"                 "?"         "newline-only host -> '?' (surfaced as a DENY, never dropped)"
 assert_eq "$(printf '%s\n' '{"allow":false,"requested_host":"   "}' | deny_host)"                "?"         "blank (spaces-only) host -> '?' (surfaced as a DENY, never dropped)"
 
-# known_deny() edge cases. The quiet route mutes a notification, so the doubt here points the
-# other way from deny_host(): "1" only on a certain denylist match, empty (-> loud) otherwise.
-reason='host matched rule in global deny list'
-assert_eq "$(printf '%s\n' '{"allow":false,"decision_reason":"'"$reason"'"}' | known_deny)"      "1"  "smokescreen's exact denylist verdict -> known"
-assert_eq "$(printf '%s\n' '{"allow":false,"decision_reason":"default rule policy used"}' | known_deny)" \
+# deny_kind() edge cases. A named kind is deduplicated, and known also mutes the notification,
+# so the doubt here points the other way from deny_host(): "known" only on a certain denylist
+# match, empty (-> loud) otherwise.
+known_reason='host matched rule in global deny list'
+assert_eq "$(printf '%s\n' '{"allow":false,"decision_reason":"'"$known_reason"'"}' | deny_kind)"      "known"  "smokescreen's exact denylist verdict -> known"
+assert_eq "$(printf '%s\n' '{"allow":false,"decision_reason":"default rule policy used"}' | deny_kind)" \
                                                                                                  ""   "the default-rule verdict -> NOT known (loud)"
-assert_eq "$(printf '%s\n' '{"allow":false}' | known_deny)"                                      ""   "no decision_reason at all -> NOT known (loud)"
-assert_eq "$(printf '%s\n' '{"allow":false,"decision_reason":"'"$reason"' extended"}' | known_deny)" \
+assert_eq "$(printf '%s\n' '{"allow":false}' | deny_kind)"                                      ""   "no decision_reason at all -> NOT known (loud)"
+assert_eq "$(printf '%s\n' '{"allow":false,"decision_reason":"'"$known_reason"' extended"}' | deny_kind)" \
                                                                                                  ""   "a longer reason merely containing the verdict -> NOT known (exact match only)"
-assert_eq "$(printf '%s\n' '{"allow":false,"decision_reason":null}' | known_deny)"               ""   "a null decision_reason -> NOT known (loud)"
-assert_eq "$(printf '%s\n' '{"allow":false' | known_deny)"                                       ""   "malformed JSON -> NOT known (loud)"
+assert_eq "$(printf '%s\n' '{"allow":false,"decision_reason":null}' | deny_kind)"               ""   "a null decision_reason -> NOT known (loud)"
+assert_eq "$(printf '%s\n' '{"allow":false' | deny_kind)"                                       ""   "malformed JSON -> NOT known (loud)"
 # Duplicated decision_reason keys parse as fromjson's last-key-wins, accepted as-is
 # (should never happen. Worst case: a quiet deny log instead of a loud one).
-assert_eq "$(printf '%s\n' '{"allow":false,"decision_reason":"x","decision_reason":"'"$reason"'"}' | known_deny)" \
-                                                                                                 "1"  "duplicate decision_reason keys -> fromjson's last key wins (accepted)"
+assert_eq "$(printf '%s\n' '{"allow":false,"decision_reason":"x","decision_reason":"'"$known_reason"'"}' | deny_kind)" \
+                                                                                                 "known"  "duplicate decision_reason keys -> fromjson's last key wins (accepted)"
+
+# As with known, "address" only on smokescreen's own verdict.
+address_reason="no valid IP found among resolved addresses - 192.168.1.1 denied by rule 'Deny: Private Range'. "
+assert_eq "$(jq -n -c --arg r "$address_reason" '{allow:false,decision_reason:$r}' | deny_kind)" "address" "smokescreen's refused-address verdict -> address"
+assert_eq "$(jq -n -c --arg r "x $address_reason" '{allow:false,decision_reason:$r}' | deny_kind)" "" "a reason merely containing the verdict -> NOT address (loud)"
+assert_eq "$(printf '%s\n' '{"allow":false,"decision_reason":1}' | deny_kind)"                 "" "a non-string decision_reason -> NOT address (loud)"
 
 
 # ---------------------------------------------------------------------------

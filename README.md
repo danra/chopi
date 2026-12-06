@@ -147,7 +147,10 @@ configuration.
    default text editor otherwise. (If the banners don't appear, allow
    notifications for your terminal in System Settings -> Notifications.)
    Hosts matching the known denylist are the exception: their denials log a
-   single quiet `deny(known)` line per session, with no notification. The logs
+   single quiet `deny(known)` line per session, with no notification. An allowed
+   host that resolves to a private or otherwise reserved address, as happens on a
+   network with no internet access, is refused too, and logs a single
+   `deny(address)` line, with a single notification, per session. The logs
    are kept under `~/Library/Logs/chopi` for two weeks; `chopi --verbose`
    prints the session's log path, and also has the log include smokescreen's
    raw output.
@@ -360,7 +363,8 @@ Network path of the sandboxed command:
 
 - **A network connection was refused** -- Refused hosts appear as `DENY` lines in the
   session's proxy log under `~/Library/Logs/chopi` (or as a single plain `deny(known)`
-  line if they match the known denylist); if the host should be allowed, add it to
+  line if they match the known denylist, or a single `deny(address)` line if they
+  resolved to a refused address); if the host should be allowed, add it to
   `config/network.yaml`. The proxy hot-reloads it, so you don't need to
   restart the session. An edit that loads pops a brief notification naming the
   file -- none means the session's proxy reads a different file (see `CHOPI_NETWORK_CONFIG`

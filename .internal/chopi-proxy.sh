@@ -92,7 +92,7 @@ echo "[$SCRIPT_NAME] using network config: $NETWORK"
 echo "[$SCRIPT_NAME] adding the workspace's network config, where present: $ADD_NETWORK"
 
 . "$CHOPI_DIR/.internal/classify-log.sh"
-for f in "$CONNECTION_FILTER" "$DENY_HOST_FILTER" "$KNOWN_DENY_FILTER" \
+for f in "$CONNECTION_FILTER" "$DENY_HOST_FILTER" "$DENY_KIND_FILTER" \
          "$FORMAT_DENY_FILTER" "$FORMAT_RELOAD_FILTER" "$FORMAT_MISC_FILTER" \
          "$JQ_LIB_DIR/util.jq"; do
     if [ ! -f "$f" ]; then
@@ -105,6 +105,8 @@ done
 # - Denied connections show as "DENY host @ time" and trigger notifications
 # - Denials of hosts matching the configured denylist show as a plain "deny(known)" line,
 #   once per host per session -- no notification, repeats dropped
+# - Denials of an allowed host that resolved to a refused address, as on a network with no internet
+#   access, show as a "deny(address)" line and trigger a notification, once per host per session
 # - Network config hot-reloads show as a plain "network config reloaded" line.
 # - A failed reload, whose edit did NOT take effect, shows as a loud "NETWORK CONFIG RELOAD FAILED"
 #   line and triggers a notification. The next successful reload replaces that notification with a
@@ -134,9 +136,16 @@ report_formatter_failure() {
 # The banners: a click on one opens the session's log, which has the event in context. Each kind
 # has its own group, lest a frequent kind (denials) bury a rare one. A denial replaces the session's
 # last one, but not another session's.
+#
+# An address deny says so, since the fix differs: the host is already allowed, and the network it
+# resolved on is the one to look at.
+#
+# usage: notify_deny KIND HOST
 notify_deny() {
-    arity 1
-    notify "chopi-proxy-deny-$PARENT_PID" "$LOG" 'connection denied' "DENY $1" "$NOTIFY_ALERT_SECS"
+    arity 2
+    local body="DENY $2"
+    [ "$1" != address ] || body="$body: resolved to a refused address"
+    notify "chopi-proxy-deny-$PARENT_PID" "$LOG" 'connection denied' "$body" "$NOTIFY_ALERT_SECS"
 }
 
 # Each network config file's reloads have a banner group of their own, since a reload of one file

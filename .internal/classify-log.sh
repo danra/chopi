@@ -8,10 +8,12 @@
 # result into a delimited record for the shell to re-split:
 #
 #   connection-request.jq  an ACL decision (a connection smokescreen evaluated)?
-#     yes -> deny-host.jq   denied? -> name the host, then known-deny.jq splits the denials
-#                             (format-deny.jq renders both flavors):
+#     yes -> deny-host.jq   denied? -> name the host, then deny-kind.jq splits the
+#                             denials (format-deny.jq renders each flavor):
 #                             on the configured denylist -> one plain "deny(known)" line
 #                               per host per session, no deny hook
+#                             a refused address -> one "deny(address)" line and one run of
+#                               the deny hook per host per session
 #                             anything else -> run the deny hook, print a loud DENY line
 #                           allowed -> nothing to show, drop it
 #     no  -> format-reload.jq a hot-reload line of the network config? render
@@ -31,7 +33,7 @@
 _classify_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONNECTION_FILTER="$_classify_dir/connection-request.jq"
 DENY_HOST_FILTER="$_classify_dir/deny-host.jq"
-KNOWN_DENY_FILTER="$_classify_dir/known-deny.jq"
+DENY_KIND_FILTER="$_classify_dir/deny-kind.jq"
 FORMAT_DENY_FILTER="$_classify_dir/format-deny.jq"
 FORMAT_RELOAD_FILTER="$_classify_dir/format-reload.jq"
 FORMAT_MISC_FILTER="$_classify_dir/format-misc.jq"
@@ -45,10 +47,10 @@ surface_raw() {
     [ "$verbose" = true ] || printf '%s\n' "$line"
 }
 
-# Was the denylist-matching host $1 already logged this session?
-known_deny_seen() {
+# Was the deny "<kind> <host>" $1 already logged this session?
+deny_seen() {
     arity 1
-    is_item_in_list "$1" "${known_seen[@]+"${known_seen[@]}"}"
+    is_item_in_list "$1" "${seen[@]+"${seen[@]}"}"
 }
 
 # classify_log <script> <on_deny_cmd> <on_reload_cmd> <verbose>
@@ -57,10 +59,11 @@ known_deny_seen() {
 # zero-or-one line out (empty == the line is dropped) -- or, in verbose mode, one-or-two.
 #
 #   <script>          name shown in the "[<script>] DENY host @ time" prefix.
-#   <on_deny_cmd>     called as `<on_deny_cmd> <host>` once per denied connection -- except
-#                     known denies, see below -- or "" for none. The proxy passes notify_deny
-#                     (pops a macOS banner); the tests pass "" so a test run never fires
-#                     real notifications.
+#   <on_deny_cmd>     called as `<on_deny_cmd> <kind> <host>` once per denied connection -- never
+#                     for known denies, and once per host for address denies, see below -- or ""
+#                     for none. <kind> is "address" for an address deny, and empty otherwise.
+#                     The proxy passes notify_deny (pops a macOS banner); the tests pass "" so a
+#                     test run never fires real notifications.
 #   <on_reload_cmd>   or "" for none. classify_log calls it as `<on_reload_cmd> failed <line>`
 #                     once per failed reload, and as `<on_reload_cmd> ok <line>` once per
 #                     successful one. <line> is the raw log line, which names the file.
@@ -75,11 +78,16 @@ known_deny_seen() {
 #                     line rather than in place of it.
 #
 # Denials of hosts matching the configured denylist (smokescreen's global_deny_list, recognized
-# by known-deny.jq) are *known* denies -- the user listed the host precisely because its
+# by deny-kind.jq) are *known* denies -- the user listed the host precisely because its
 # blocked traffic is expected -- so they stay quiet: no <on_deny_cmd>, and a
 # single plain "deny(known)" line per host per session, with the repeats dropped (their
 # raw lines still show in verbose mode). The classification errs loud: only a line
-# known-deny.jq is certain about takes the quiet route.
+# deny-kind.jq is certain about takes the quiet route.
+#
+# Denials of an allowed host that resolved to a refused address (recognized by deny-kind.jq)
+# are *address* denies. A network with no internet access often answers DNS with a private
+# address, and the client retries, so each host gets one "deny(address)" line and one
+# <on_deny_cmd> per session, with the repeats dropped.
 #
 # The `|| [ -n "$line" ]` tail flushes a final line that arrives without a trailing newline.
 #
@@ -92,9 +100,10 @@ known_deny_seen() {
 # surfacing the raw line.
 classify_log() {
     arity 4
-    local script="$1" on_deny="$2" on_reload="$3" verbose="$4" line host known reload_line status
-    # Hosts whose denylist denial was already logged this session (read by known_deny_seen)
-    local -a known_seen=()
+    local script="$1" on_deny="$2" on_reload="$3" verbose="$4" line host kind reload_line status
+    # "<kind> <host>" of the known and address denies already logged this session (read by
+    # deny_seen)
+    local -a seen=()
     while IFS= read -r line || [ -n "$line" ]; do
         [ "$verbose" = true ] && printf '%s\n' "$line"
         # Matched on the raw text, ahead of any jq, so a failing filter can't swallow the alert.
@@ -114,18 +123,19 @@ classify_log() {
                 continue
             fi
             if [ -n "$host" ]; then
-                # known-deny.jq decides known-or-not; if it fails we can't tell, so take the
-                # loud path (fail-safe) rather than guessing known and swallowing an alert.
-                known=$(printf '%s\n' "$line" | jq -R -r -f "$KNOWN_DENY_FILTER") || known=""
-                if [ -n "$known" ]; then
-                    if known_deny_seen "$host"; then continue; fi
-                    known_seen+=("$host")
-                else
-                    [ -n "$on_deny" ] && "$on_deny" "$host"
+                # deny-kind.jq decides the deny's kind; if it fails we can't tell, so take the
+                # loud path (fail-safe) rather than guessing and swallowing an alert.
+                kind=$(printf '%s\n' "$line" | jq -R -r -f "$DENY_KIND_FILTER") || kind=""
+                if [ -n "$kind" ]; then
+                    if deny_seen "$kind $host"; then continue; fi
+                    seen+=("$kind $host")
+                fi
+                if [ "$kind" != known ] && [ -n "$on_deny" ]; then
+                    "$on_deny" "$kind" "$host"
                 fi
                 printf '%s\n' "$line" | jq -R -r -L "$JQ_LIB_DIR" \
                     --arg script "$script" \
-                    --arg host "$host" --arg known "$known" \
+                    --arg host "$host" --arg kind "$kind" \
                     -f "$FORMAT_DENY_FILTER" || surface_raw "$verbose" "$line"
             fi
         elif [[ "$line" == *'"msg":"network config reload'* ]] && \

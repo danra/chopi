@@ -1,8 +1,8 @@
-# format-deny.jq -- format one DENIED connection for display, in one of two flavors:
+# format-deny.jq -- format one DENIED connection for display, loud or of a named kind:
 #
 #   loud (default)   "[script] DENY  host  @ time"
-#   known            "[script] deny(known)  host  @ time" -- the user denylisted the host
-#                    (see known-deny.jq), so its denial is expected.
+#   <kind>           "[script] deny(<kind>)  host  @ time" -- one of the deduplicated kinds
+#                    deny-kind.jq names, such as deny(known).
 #
 # Runs only on lines already classified as a deny (see deny-host.jq), so there is no
 # classification here, only presentation.
@@ -10,11 +10,11 @@
 # Inputs:
 #   $script         (string) the proxy script's name, tagging the synthesized line
 #   $host           (string) the host already resolved by deny-host.jq (a name or the "?" placeholder)
-#   $known          (string) known-deny.jq's verdict: non-empty selects the quiet known flavor
+#   $kind           (string) deny-kind.jq's verdict, or "" for a loud DENY
 
 include "util";
 
-def marker: if $known == "" then "DENY" else "deny(known)" end;
+def marker: if $kind == "" then "DENY" else "deny(" + $kind + ")" end;
 
 (try fromjson catch null) as $entry
 | "[" + $script + "] " + marker
