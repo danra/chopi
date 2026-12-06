@@ -212,6 +212,49 @@ assert_eq "$out" "[chopi-proxy.sh] DENY  tele.example:443  @ T
 
 
 # ---------------------------------------------------------------------------
+echo "address denies (an allowed host resolved to a refused address: once per host)"
+# ---------------------------------------------------------------------------
+# A network with no internet access often answers DNS with a private address, which smokescreen
+# refuses even for an allowed host. The client retries, so each host gets a single
+# "deny(address)" line, and a single run of the deny hook, per session.
+address_deny='{"allow":false,"decision_reason":"no valid IP found among resolved addresses - 192.168.1.1 denied by rule '"'Deny: Private Range'"'. ","requested_host":"chatgpt.com:443","time":"T"}'
+address_deny_other='{"allow":false,"decision_reason":"no valid IP found among resolved addresses - 10.0.0.1 denied by rule '"'Deny: Private Range'"'. ","requested_host":"api.openai.com:443","time":"T2"}'
+
+out="$(printf '%s\n' "$address_deny" | classify)"
+assert_eq "$out" "[chopi-proxy.sh] deny(address)  chatgpt.com:443  @ T" "address deny -> a deny(address) line naming the host"
+
+out="$(printf '%s\n' "$address_deny" "$address_deny" | classify)"
+assert_eq "$out" "[chopi-proxy.sh] deny(address)  chatgpt.com:443  @ T" "repeated address deny of the same host -> logged once"
+
+out="$(printf '%s\n' "$address_deny" "$address_deny_other" | classify)"
+assert_eq "$out" "[chopi-proxy.sh] deny(address)  chatgpt.com:443  @ T
+[chopi-proxy.sh] deny(address)  api.openai.com:443  @ T2" "address denies of two different hosts -> one line each"
+
+out="$(printf '%s\n' "$address_deny" "$address_deny" "$address_deny_other" \
+    | classify_log "chopi-proxy.sh" record_hook "" false)"
+assert_eq "$(printf '%s\n' "$out" | grep -c '^HOOK:')" "2" "the deny hook fires once per address-denied host"
+assert_contains "$out" "HOOK:chatgpt.com:443" "  -> for the first host"
+assert_contains "$out" "HOOK:api.openai.com:443" "  -> and for the second"
+
+# Only address denies of the host are muted: an ACL deny of it stays loud.
+address_then_acl='{"allow":false,"decision_reason":"default rule policy used","requested_host":"chatgpt.com:443","time":"T3"}'
+out="$(printf '%s\n' "$address_deny" "$address_then_acl" | classify)"
+assert_eq "$out" "[chopi-proxy.sh] deny(address)  chatgpt.com:443  @ T
+[chopi-proxy.sh] DENY  chatgpt.com:443  @ T3" "an ACL deny of an already address-denied host is still loud"
+
+out="$(printf '%s\n' "$address_deny" "$address_deny" | classify_verbose)"
+assert_eq "$out" "$address_deny
+[chopi-proxy.sh] deny(address)  chatgpt.com:443  @ T
+$address_deny" "verbose repeated address deny -> raw lines always, formatted line once"
+
+# A real smokescreen line, from a run whose resolver answered with a private address.
+real_line='{"allow":false,"content_length":146,"decision_reason":"no valid IP found among resolved addresses - 192.168.1.1 denied by rule '"'Deny: Private Range'"'. ","dns_lookup_time_ms":0,"enforce_would_deny":true,"id":"dcall78f8r193dc8hv60","inbound_remote_addr":"192.0.2.1:1234","level":"warning","msg":"CANONICAL-PROXY-DECISION","project":"","proxy_type":"http","requested_host":"chatgpt.com","role":"","start_time":"2026-12-06T12:52:45.845141Z","status_code":407,"time":"2026-12-06T14:52:45+02:00","trace_id":""}'
+out="$(printf '%s\n' "$real_line" | classify)"
+assert_eq "$out" "[chopi-proxy.sh] deny(address)  chatgpt.com  @ 2026-12-06T14:52:45+02:00" \
+    "a real smokescreen address-deny line -> deny(address)"
+
+
+# ---------------------------------------------------------------------------
 echo "network config hot-reload lines (format-reload: plain on reload, loud on failure)"
 # ---------------------------------------------------------------------------
 # The proxy wrapper (.internal/proxy/main.go) logs a reload of the network config as JSON;
