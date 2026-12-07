@@ -703,8 +703,13 @@ func listenLoopback() (*net.TCPListener, error) {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == migrateNetworkCommand {
-		os.Exit(runMigrateNetwork(os.Args[2:], os.Stderr))
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case migrateNetworkCommand:
+			os.Exit(runMigrateNetwork(os.Args[2:], os.Stderr))
+		case setsidCommand:
+			runSetsid(os.Args[2:])
+		}
 	}
 	// Caught from the start, a stop asked as the proxy starts still ends it in order: the render
 	// cancelled, Caddy stopped.

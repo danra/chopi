@@ -49,7 +49,7 @@ skip() { arity 1; echo "SKIP: $1"; exit 0; }
 for t in safehouse jq alerter nc caddy git gh; do
     command -v "$t" >/dev/null 2>&1 || skip "missing required tool on PATH: $t"
 done
-# The proxy binary is invoked by absolute path (it isn't on PATH); mirror chopi-proxy.sh's check.
+# The proxy binary is invoked by absolute path (it isn't on PATH); mirror launch_session_proxy's check.
 [ -x "$SMOKESCREEN_BIN" ] || skip "proxy binary not built at $SMOKESCREEN_BIN (run: make build)"
 
 

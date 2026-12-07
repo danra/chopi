@@ -16,8 +16,9 @@ import (
 	"time"
 )
 
-// The test binary doubles as the processes the supervisor tests run: chopi-smokescreen itself, and
-// the caddy it starts, found on PATH as a script that runs this binary again.
+// The test binary doubles as the processes the supervisor and setsid tests run: chopi-smokescreen
+// itself, the caddy it starts, found on PATH as a script that runs this binary again, and the
+// command setsid runs (see setsid_test.go).
 func TestMain(m *testing.M) {
 	switch os.Getenv("CHOPI_TEST_ROLE") {
 	case "supervisor":
@@ -28,6 +29,12 @@ func TestMain(m *testing.M) {
 	case "caddy":
 		fakeCaddy()
 		os.Exit(0)
+	case "setsid":
+		// Both setsid and the command it runs, told apart by setsid's argument.
+		if len(os.Args) > 1 && os.Args[1] == setsidCommand {
+			main()
+		}
+		reportSession()
 	}
 	os.Exit(m.Run())
 }

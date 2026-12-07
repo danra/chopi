@@ -524,6 +524,16 @@ lead_group sh -c 'sleep 30 & echo \$! > "\$1"; printf "proxy 24760\\nrelay %s\\n
 EOF
 chmod +x "$stub"
 CHOPI_PROXY_SCRIPT="$stub"
+# A stub for the proxy binary too, whose setsid only runs the command: the tests need neither the
+# binary built nor the session it starts.
+SMOKESCREEN_BIN="$TMPDIR/stub-smokescreen"
+cat > "$SMOKESCREEN_BIN" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = setsid ] || exit 1
+shift
+exec "$@"
+EOF
+chmod +x "$SMOKESCREEN_BIN"
 CHOPI_PROXY_LOG_DIR="$TMPDIR/logs"
 # The TMPDIR chopi was started with, before it took one of its own.
 user_tmpdir="$TMPDIR/user tmp"
@@ -535,8 +545,7 @@ start_proxy_with() {
         "$TMPDIR/ws/$DEFAULT_NETWORK_CONFIG" && await_session_proxy
 }
 
-# Not in a $(...): the proxy must outlive the call, as it does in chopi, and a job started under job
-# control in a command substitution is killed on leaving it.
+# Not in a $(...): the proxy must outlive the call, as it does in chopi.
 start_proxy_with up 2>"$TMPDIR/start.err"; st=$?
 assert_zero "$st" "the proxy starts"
 assert_eq "$(cat "$TMPDIR/start.err")" "" "  -> quietly"

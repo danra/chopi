@@ -64,12 +64,6 @@ exec >>"$LOG" || { echo "error: cannot write the proxy log $LOG" >&2; exit 1; }
 
 cd "$CHOPI_DIR"
 
-if [ ! -x "$SMOKESCREEN_BIN" ]; then
-    echo "Can't run chopi's proxy. Build it with the installer ($CHOPI_DIR/install.sh)" >&2
-    echo "or manually:  make -C \"$CHOPI_DIR\" build" >&2
-    exit 1
-fi
-
 if ! command -v caddy >/dev/null 2>&1; then
     echo "error: caddy is required for the GitHub relay but was not found." >&2
     echo "Install it with the installer ($CHOPI_DIR/install.sh) or manually:  brew install caddy" >&2
