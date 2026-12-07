@@ -72,15 +72,16 @@ launch_session_proxy() {
 
     prepare_session_proxy_dir "$network" "$add_network" || return 1
 
-    # Job control puts the proxy in a process group of its own, out of reach of the terminal's
-    # signals: a Ctrl-C meant for the sandboxed command must not stop the proxy under it. chopi
-    # stops it itself, and --parent covers chopi dying without the chance to.
+    # The proxy binary's setsid runs the proxy in a session of its own, with no terminal: out of
+    # reach of the terminal's signals, as a Ctrl-C meant for the sandboxed command must not stop the
+    # proxy under it, and out of the listening ports terminal apps like cmux list for chopi's tab.
+    # chopi stops it itself, and --parent covers chopi dying without the chance to. Started without
+    # job control, which setsid can't run under (see setsid.go).
     local tmpdir_env=(env -u TMPDIR)
     [ -n "$user_tmpdir" ] && tmpdir_env=(env TMPDIR="$user_tmpdir")
-    set -m
-    "${tmpdir_env[@]}" "$CHOPI_PROXY_SCRIPT" --dir "$SESSION_PROXY_DIR" "${flags[@]}" </dev/null 2>"$SESSION_PROXY_ERR" &
+    "${tmpdir_env[@]}" "$SMOKESCREEN_BIN" setsid \
+        "$CHOPI_PROXY_SCRIPT" --dir "$SESSION_PROXY_DIR" "${flags[@]}" </dev/null 2>"$SESSION_PROXY_ERR" &
     SESSION_PROXY_PID=$!
-    set +m
 }
 
 # Make the proxy's dir of its own, for its temporaries, the API relay's socket, and the ports the
