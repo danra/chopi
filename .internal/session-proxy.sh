@@ -42,6 +42,11 @@ launch_session_proxy() {
     arity 4
     local network="$1" verbose="$2" user_tmpdir="$3" add_network="$4"
 
+    if [ ! -x "$SMOKESCREEN_BIN" ]; then
+        echo "chopi: can't run chopi's proxy. Build it with the installer ($CHOPI_DIR/install.sh)" >&2
+        echo "or manually:  make -C \"$CHOPI_DIR\" build" >&2
+        return 1
+    fi
     if ! mkdir -p "$CHOPI_PROXY_LOG_DIR" 2>/dev/null; then
         echo "chopi: cannot create the proxy log dir $CHOPI_PROXY_LOG_DIR" >&2
         return 1
