@@ -258,6 +258,28 @@ rule() {
     printf '(%s (%s "%s"))\n' "$action" "$matcher" "$(_sb_string_escape "$path")"
 }
 
+# rule, but sparing the subpath of every EXCEPT: (ACTION (require-all (MATCHER "PATH")
+# (require-not (subpath "EXCEPT"))...)). With no EXCEPT, the plain rule.
+#
+# usage: rule_except ACTION MATCHER PATH [EXCEPT...]
+rule_except() {
+    local action="$1" matcher="$2" path="$3"; shift 3
+    [ "$#" -eq 0 ] && { rule "$action" "$matcher" "$path"; return; }
+    if [ -z "$path" ]; then
+        printf 'BUG: rule_except called with an empty path\n' >&2
+        exit 2
+    fi
+    local except exclusions=""
+    for except in "$@"; do
+        if [ -z "$except" ]; then
+            printf 'BUG: rule_except called with an empty exception\n' >&2
+            exit 2
+        fi
+        exclusions+=" (require-not (subpath \"$(_sb_string_escape "$except")\"))"
+    done
+    printf '(%s (require-all (%s "%s")%s))\n' "$action" "$matcher" "$(_sb_string_escape "$path")" "$exclusions"
+}
+
 # Emit the Seatbelt rule ACTION as a literal on each directory node from every START (inclusive)
 # up to STOP (exclusive), each node once. The walk also stops at the filesystem root, excluded.
 # An empty START spells the root, as "${path%/*}" does for a path directly under it. A relative

@@ -248,10 +248,19 @@ nul_record() {
     printf '%s' "$wanted"
 }
 
-# upper_case_name FILE -- FILE, its name in upper case: the same file on a case-insensitive volume.
-upper_case_name() {
+# other_case_name FILE -- FILE, its name with each letter's case flipped, which differs from it even
+# when it is all upper case: the same file on a case-insensitive volume.
+other_case_name() {
     arity 1
-    printf '%s/%s' "${1%/*}" "$(basename "$1" | tr '[:lower:]' '[:upper:]')"
+    printf '%s/%s' "${1%/*}" "$(basename "$1" | tr 'a-zA-Z' 'A-Za-z')"
+}
+
+# rename_case FROM TO -- rename FROM to TO, which may differ from it only in case, by way of a temp
+# name: given an existing dir, mv moves FROM into it, which the same dir in another case is.
+rename_case() {
+    arity 2
+    mv "$1" "$1.renaming"
+    mv "$1.renaming" "$2"
 }
 
 summary() {

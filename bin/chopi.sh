@@ -199,23 +199,26 @@ main() {
         echo "chopi: refusing to run" >&2
         return 1
     fi
-    local queue_grant_flags=() queue_deny_flags=() queue_env=() queue_dir="" targets=""
+    # The patch queue deny profile below names the root, and holds only for the path Seatbelt
+    # matches, so every session makes it first, with a queue of its own or not.
+    ensure_queue_root || { echo "chopi: refusing to run" >&2; return 1; }
+    local queue_grant_flags=() queue_env=() queue_dir="" targets=""
     # Gated on the enforced targets, not the config: a target that is the workspace, or
     # contains it under CHOPI_ALLOW_SAFE_WRITE_TARGET, drops out, and all dropping out
     # leaves no queue to set up.
     if [ "${#CHOPI_WRITE_TARGET_PATHS[@]}" -gt 0 ]; then
         queue_dir="$(create_patch_queue "$run_dir")" \
             || { echo "chopi: refusing to run" >&2; return 1; }
-        local grant_profile deny_profile
+        local grant_profile
         grant_profile="$(new_profile patch-queue-grants write_patch_queue_grant_profile "$queue_dir")" \
             || return 1
-        deny_profile="$(new_profile patch-queue-denies write_patch_queue_deny_profile "$queue_dir")" \
-            || return 1
         queue_grant_flags=(--append-profile "$grant_profile")
-        queue_deny_flags=(--append-profile "$deny_profile")
         targets="$(printf '%s\n' "${CHOPI_WRITE_TARGET_PATHS[@]}")"
         queue_env=(CHOPI_PATCH_QUEUE="$queue_dir" CHOPI_SAFE_WRITE_TARGETS="$targets")
     fi
+    local queue_deny_profile
+    queue_deny_profile="$(new_profile patch-queue-denies write_patch_queue_deny_profile "$queue_dir")" \
+        || return 1
 
     if [ -e "$ws_sandbox" ]; then
         echo "chopi: sandbox: the base config, plus this repo's own in $ws_config_dir" >&2
@@ -343,7 +346,7 @@ main() {
         "${context_flags[@]+"${context_flags[@]}"}" \
         "${protection_flags[@]}" \
         "${wrapper_flags[@]}" \
-        "${queue_deny_flags[@]+"${queue_deny_flags[@]}"}" \
+        --append-profile "$queue_deny_profile" \
         --append-profile "$run_dir_profile" \
         --append-profile "$proxy_config_profile" \
         --append-profile "$CHOPI_DIR/.internal/network.sb" \
