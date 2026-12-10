@@ -153,11 +153,6 @@ queue_change() {
         return 1
     fi
 
-    if ! git -C "$PATCH_ROOT" apply --check -p1 "$work/body.diff"; then
-        echo "chopi-queue-patch: the change does not apply cleanly in $PATCH_ROOT; nothing queued" >&2
-        return 1
-    fi
-
     # The From: header becomes the commit's author. git var, rather than user.name and
     # user.email, resolves the identity git itself would commit with, fails exactly when
     # a commit would, and strips the crud a header can't carry (angle brackets, newlines).
