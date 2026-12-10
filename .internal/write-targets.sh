@@ -419,7 +419,7 @@ target_rule() {
 # write, and the in-session queueing helper script.
 write_patch_queue_grant_profile() {
     arity 2
-    local profile_path="$1" queue_dir="$2" path slot slots=()
+    local profile_path="$1" queue_dir="$2" path slot slots=() parents=()
     queue_slots slots "$queue_dir" || return 1
     {
         echo ";; chopi: the workspace patch queue, readable to find a target's slot"
@@ -433,7 +433,10 @@ write_patch_queue_grant_profile() {
         echo ";; chopi: the safe write targets, readable to diff a patch against"
         for path in "${CHOPI_WRITE_TARGET_PATHS[@]+"${CHOPI_WRITE_TARGET_PATHS[@]}"}"; do
             target_rule 'allow file-read*' "$path"
+            parents+=("${path%/*}")
         done
+        echo ";; chopi: stat-only on the targets' dir chains, for realpath, getcwd and the shell's cd"
+        ancestry_rules 'allow file-read-metadata' / ${parents[@]+"${parents[@]}"}
         echo ";; chopi: chopi-queue-patch.sh, so the session can author and queue patches with it"
         rule 'allow file-read* process-exec' literal "$CHOPI_DIR/.internal/chopi-queue-patch.sh"
         echo ";; chopi: the lib it sources beyond the wrapper's"
