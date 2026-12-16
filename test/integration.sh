@@ -787,6 +787,46 @@ swt_patch="$swt_slot/add-a-greeting-rule.patch"
 assert_present "$swt_patch" "the patch landed in the target's slot"
 assert_contains "$(cat "$swt_patch" 2>/dev/null)" '+Greet warmly.' "  -> proposing the draft's addition"
 
+# Targets under a dir the session can't read, as ones in a folder of repos the session isn't
+# granted: a dir target, worked on by absolute path and from inside it, and a single-file one.
+# Their grant covers the targets alone, yet resolving a target's path, or cd-ing into it, looks
+# up each of its ancestors.
+swt_blind="$outside/swt_blind"
+mkdir -p "$swt_blind"
+printf '# Notes\n' > "$swt_blind/Notes.md"
+swt_lone="$outside/swt_lone/Rules.md"
+mkdir -p "${swt_lone%/*}"
+printf '# Rules\n' > "$swt_lone"
+cfg_swt_blind="$base/config/sandbox-swt-blind.sh"
+# The run above left a patch queued for $swt_target, and chopi refuses to start while a queued
+# patch's target is not configured, so that target is named here too.
+write_cfg "$cfg_swt_blind" "CHOPI_SAFE_WRITE_TARGETS=( '$swt_target' '$swt_blind' '$swt_lone' )"
+swt_blind_slot="$swt_queue/$(path_id "$swt_blind")"
+swt_lone_slot="$swt_queue/$(path_id "$swt_lone")"
+# shellcheck disable=SC2016 # $CHOPI_DIR, $TMPDIR, $1, $2 and $3 expand in the sandboxed shell
+out="$( chopi_in "$swt_repo" "$cfg_swt_blind" /bin/sh -ec '
+    ls "$2" >/dev/null 2>&1 && echo ANCESTOR_READABLE || echo ANCESTOR_BLIND
+    cp "$3" "$TMPDIR/lone"
+    printf "Be brief.\n" >> "$TMPDIR/lone"
+    "$CHOPI_DIR/.internal/chopi-queue-patch.sh" -s "Add a brevity rule" "$3" "$TMPDIR/lone" \
+        && echo QUEUE_FILE_OK
+    cp "$1/Notes.md" "$TMPDIR/draft"
+    printf "First note.\n" >> "$TMPDIR/draft"
+    "$CHOPI_DIR/.internal/chopi-queue-patch.sh" -s "Add a first note" "$1/Notes.md" "$TMPDIR/draft" \
+        && echo QUEUE_OK
+    cd "$1"
+    printf "Second note.\n" >> "$TMPDIR/draft"
+    "$CHOPI_DIR/.internal/chopi-queue-patch.sh" -s "Add a second note" Notes.md "$TMPDIR/draft" \
+        && echo QUEUE_REL_OK
+' sh "$swt_blind" "$outside" "$swt_lone" 2>&1 )"
+assert_contains "$out" "ANCESTOR_BLIND" "a target's parent dir stays unlistable in-sandbox"
+assert_contains "$out" "QUEUE_FILE_OK"  "  -> while a change to a single-file target queues"
+assert_present "$swt_lone_slot/add-a-brevity-rule.patch" "  -> landing in its slot"
+assert_contains "$out" "QUEUE_OK"       "  -> as does one to a file in a dir target"
+assert_contains "$out" "QUEUE_REL_OK"   "  -> and one named relative to the target, from inside it"
+assert_present "$swt_blind_slot/add-a-first-note.patch"  "  -> the absolute one landing in the target's slot"
+assert_present "$swt_blind_slot/add-a-second-note.patch" "  -> as does the relative one"
+
 swt_linked="$swt_repo/.worktrees/swt_linked"
 git -C "$swt_repo" worktree add -q -b swt_linked "$swt_linked"
 printf 'Be kind.\n' > "$swt_linked/Guide.md"
