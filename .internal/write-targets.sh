@@ -113,8 +113,8 @@ validate_write_patch() {
 # Validates a safe write target in chopi's config
 # chopi validates at launch, and chopi-review validates again at review time.
 validate_write_target() {
-    arity 3
-    local path="$1" workspace="$2" prog="$3"
+    arity 2
+    local path="$1" prog="$2"
 
     if [ ! -d "$path" ] && [ ! -f "$path" ]; then
         echo "$prog: safe write target is not a directory or regular file $path" >&2
@@ -227,7 +227,7 @@ validate_write_targets_on_missing() {
             continue
         fi
 
-        validate_write_target "$path" "$workspace" "$prog" || { ok=""; continue; }
+        validate_write_target "$path" "$prog" || { ok=""; continue; }
         paths+=("$path")
     done
 
