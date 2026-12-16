@@ -9,6 +9,7 @@ allowed_domains:
   - api.anthropic.com
   - mcp-proxy.anthropic.com
   - platform.claude.com
+  - code.claude.com
   - downloads.claude.ai
 
   # *INTENTIONALLY NOT ALLOWED* to prevent trivial exfiltration
