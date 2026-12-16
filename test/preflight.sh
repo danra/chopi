@@ -806,7 +806,7 @@ CHOPI_EXTRA_ENV+=("MULTI=a
 b" "")
 SB
 load_workspace_sandbox_config "$ws_sb" 2>"$TMPDIR/ws-sb.err"; st=$?
-out="$(<"$TMPDIR/ws-sb.err")"
+out="$(cat "$TMPDIR/ws-sb.err")"
 assert_zero "$st" "a file adding to the arrays loads"
 assert_eq "${#CHOPI_SAFEHOUSE_FLAGS[@]}" 4 "  -> assigning an array adds to it, as appending does"
 assert_eq "${CHOPI_SAFEHOUSE_FLAGS[0]}|${CHOPI_SAFEHOUSE_FLAGS[3]}" "--enable|/data/with space" \

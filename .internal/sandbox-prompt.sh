@@ -35,7 +35,7 @@ chopi_prompt_document() {
     arity 1
     local targets="$1"
     local document paragraph
-    document="$(<"$CHOPI_SANDBOX_PROMPT_FILE")" || return 1
+    document="$(cat "$CHOPI_SANDBOX_PROMPT_FILE")" || return 1
     paragraph="$(safe_write_targets_paragraph "$targets")"
     fill_slots "$document" "$CHOPI_SANDBOX_PROMPT_TARGETS_SLOT" "$paragraph"
 }

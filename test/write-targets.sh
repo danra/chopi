@@ -97,7 +97,7 @@ admits_unenforced() {
     local desc="$1" label="$2" kept="$3"; shift 3
     CHOPI_SAFE_WRITE_TARGETS=("$@")
     validate_write_targets "$work" chopi 2>"$TMPDIR/admit.err"; st=$?
-    out="$(<"$TMPDIR/admit.err")"
+    out="$(cat "$TMPDIR/admit.err")"
     assert_zero     "$st"                  "$desc"
     assert_contains "$out" "$label:"       "  -> with a $label"
     assert_contains "$out" "not enforcing" "  -> that says the target is not enforced"
