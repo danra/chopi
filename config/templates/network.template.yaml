@@ -12,6 +12,8 @@ allowed_domains:
   - code.claude.com
   - downloads.claude.ai
 
+  - chatgpt.com
+
   # *INTENTIONALLY NOT ALLOWED* to prevent trivial exfiltration
   # - github.com
   # - api.github.com
@@ -31,6 +33,10 @@ allowed_domains:
 global_deny_list:
   # Claude Code telemetry destination
   - "*.datadoghq.com"
+
+  # OpenAI A/B testing
+  - "ab.chatgpt.com"
+
   # github.com is reachable only for git, and only via the GitHub relay we run for it
   - github.com
   # api.github.com is reachable only for the gh REST API, and only via the GitHub relay's unix
