@@ -141,8 +141,9 @@ configuration.
    them.
 
    Each `chopi` session starts its own outgoing proxy and stops it when the
-   command exits. Each refused connection pops a macOS notification naming the
-   host; click it while it shows to open the session's proxy log in your editor
+   command exits. A refused connection pops a macOS notification naming the
+   host, once per host until the network config is next reloaded. The log has
+   every refusal: click a notification while it shows to open the log in your editor
    (`$VISUAL`, else `$EDITOR`) if it's a GUI one like VS Code, and in macOS's
    default text editor otherwise. (If the banners don't appear, allow
    notifications for your terminal in System Settings -> Notifications.)

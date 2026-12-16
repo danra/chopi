@@ -96,7 +96,8 @@ for f in "$CONNECTION_FILTER" "$DENY_HOST_FILTER" "$DENY_KIND_FILTER" \
 done
 
 # Stream smokescreen's combined output through the shared classifier:
-# - Denied connections show as "DENY host @ time" and trigger notifications
+# - Denied connections show as "DENY host @ time" and trigger a notification,
+#   once per host until the network config reloads
 # - Denials of hosts matching the configured denylist show as a plain "deny(known)" line,
 #   once per host per session -- no notification, repeats dropped
 # - Denials of an allowed host that resolved to a refused address, as on a network with no internet
@@ -127,6 +128,9 @@ report_formatter_failure() {
          "but logs nothing more, and notifies of no more denials"
 }
 
+# The messages of the denial banners popped since the last network config reload.
+BANNERED=()
+
 # The banners: a click on one opens the session's log, which has the event in context. Each kind
 # has its own group, lest a frequent kind (denials) bury a rare one. A denial replaces the session's
 # last one, but not another session's.
@@ -134,11 +138,16 @@ report_formatter_failure() {
 # An address deny says so, since the fix differs: the host is already allowed, and the network it
 # resolved on is the one to look at.
 #
+# A host gets one banner until a network config edit takes effect (notify_reload). A banner after
+# that tells the user that the edit didn't allow the host.
+#
 # usage: notify_deny KIND HOST
 notify_deny() {
     arity 2
     local body="DENY $2"
     [ "$1" != address ] || body="$body: resolved to a refused address"
+    if is_item_in_list "$body" "${BANNERED[@]+"${BANNERED[@]}"}"; then return; fi
+    BANNERED+=("$body")
     notify "chopi-proxy-deny-$PARENT_PID" "$LOG" 'connection denied' "$body" "$NOTIFY_ALERT_SECS"
 }
 
@@ -170,7 +179,8 @@ notify_reload() {
     case "$1" in
         failed) notify "$group" "$LOG" "$what reload failed" \
                     "Your edit to $name did NOT take effect" "$NOTIFY_ALERT_SECS" ;;
-        ok)     notify "$group" "$LOG" "$what reloaded" \
+        ok)     BANNERED=()
+                notify "$group" "$LOG" "$what reloaded" \
                     "Your edit to $name took effect" "$NOTIFY_CONFIRM_SECS" ;;
     esac
 }

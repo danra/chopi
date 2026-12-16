@@ -777,4 +777,36 @@ group(/config/network.yaml /config/ws/network.yaml gh) network config reload fai
     "each file's reloads go to its own group, keyed by the files and token source it is taken up with, so a base reload leaves the workspace file's failure up"
 
 # ---------------------------------------------------------------------------
+echo "denial banners (one per host)"
+# ---------------------------------------------------------------------------
+# The messages of the banners popped, a line each, as COMMAND calls the proxy's banner callbacks.
+# shellcheck disable=SC2034,SC2329  # used by the extracted functions
+banners_of() {
+    local functions
+    functions="$(sed -n -e '/^notify_deny() {$/,/^}$/p' -e '/^notify_reload() {$/,/^}$/p' \
+                        "$repo/.internal/chopi-proxy.sh")"
+    (
+        set -euo pipefail
+        eval "$functions"
+        notify() { case "$3" in 'connection denied') printf '%s\n' "$4" ;; esac; }
+        PARENT_PID=1 LOG=log NETWORK_GROUP=base ADD_NETWORK_GROUP=added BANNERED=()
+        "$@"
+    )
+}
+deny_all() {
+    local host
+    for host in "$@"; do notify_deny "" "$host"; done
+}
+
+assert_eq "$(banners_of deny_all a.com b.com a.com a.com)" "DENY a.com
+DENY b.com" "a retried host gets a single banner"
+
+# shellcheck disable=SC2329
+deny_around_reload() { deny_all a.com; notify_reload "$1" '{}'; deny_all a.com; }
+assert_eq "$(banners_of deny_around_reload ok)" "DENY a.com
+DENY a.com" "a host still denied after a config reload gets a banner again"
+assert_eq "$(banners_of deny_around_reload failed)" "DENY a.com" \
+    "  -> but not after a failed one, which changed nothing"
+
+# ---------------------------------------------------------------------------
 summary
