@@ -214,7 +214,7 @@ validate_write_targets_on_missing() {
         # more likely a mistake, and only the override admits it.
         if is_path_within "$workspace" "$path"; then
             if [ "$path" = "$workspace" ]; then
-                echo "$prog: warning: the workspace is the safe write target $path;" >&2
+                echo "$prog: note: the workspace is the safe write target $path;" >&2
                 echo "$prog: not enforcing it for this run" >&2
             elif [ -n "${CHOPI_ALLOW_SAFE_WRITE_TARGET:-}" ]; then
                 echo "$prog: warning: safe write target contains the workspace $path;" >&2

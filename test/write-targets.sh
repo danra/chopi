@@ -94,12 +94,12 @@ accepts() {
 # A target dropped from enforcement: admitted with a warning, the other targets still enforced.
 # stderr goes through a file, since a subshell would lose CHOPI_WRITE_TARGET_PATHS.
 admits_unenforced() {
-    local desc="$1" kept="$2"; shift 2
+    local desc="$1" label="$2" kept="$3"; shift 3
     CHOPI_SAFE_WRITE_TARGETS=("$@")
-    validate_write_targets "$work" chopi 2>"$TMPDIR/warn.err"; st=$?
-    out="$(<"$TMPDIR/warn.err")"
+    validate_write_targets "$work" chopi 2>"$TMPDIR/admit.err"; st=$?
+    out="$(<"$TMPDIR/admit.err")"
     assert_zero     "$st"                  "$desc"
-    assert_contains "$out" "warning:"      "  -> with a warning"
+    assert_contains "$out" "$label:"       "  -> with a $label"
     assert_contains "$out" "not enforcing" "  -> that says the target is not enforced"
     assert_eq "${CHOPI_WRITE_TARGET_PATHS[*]-}" "$kept" "  -> and the other targets stay enforced"
 }
@@ -252,7 +252,7 @@ refuses "a directory enclosing the workspace is refused as a target" "contains t
 
 # The workspace itself is admitted, unenforced: launching in exactly a target is deliberate
 # work on it, which git already reviews.
-admits_unenforced "a target that is exactly the workspace is admitted" "$guidelines" . "$guidelines"
+admits_unenforced "a target that is exactly the workspace is admitted" note "$guidelines" . "$guidelines"
 
 CHOPI_SAFE_WRITE_TARGETS=("$work")
 validate_write_targets "$work" chopi 2>/dev/null; st=$?
@@ -262,7 +262,7 @@ assert_eq "${#CHOPI_WRITE_TARGET_PATHS[@]}" 0 "  -> enforcing nothing"
 # CHOPI_ALLOW_SAFE_WRITE_TARGET admits launching chopi inside a safe write target,
 # leaving the containing target unenforced for the run instead of refusing.
 CHOPI_ALLOW_SAFE_WRITE_TARGET=1 admits_unenforced \
-    "CHOPI_ALLOW_SAFE_WRITE_TARGET admits a target containing the workspace" \
+    "CHOPI_ALLOW_SAFE_WRITE_TARGET admits a target containing the workspace" warning \
     "$guidelines" "$TMPDIR" "$guidelines"
 
 # A single file in the workspace is a valid safe write target too
