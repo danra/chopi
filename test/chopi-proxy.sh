@@ -769,7 +769,7 @@ proxy_functions() {
 banner_sequence="$(
     eval "$(proxy_functions notify_reload to_deny_banners)"
     notify() { printf '%s %s\n' "$1" "$3"; }
-    exec 5>/dev/null  # deny_banners'
+    exec 5>/dev/null  # the pipe into deny_banners
     NETWORK_GROUP='group(/config/network.yaml /config/ws/network.yaml gh)'
     ADD_NETWORK_GROUP='group(/config/ws/network.yaml /config/network.yaml gh)'
     notify_reload failed '{"network":"/config/ws/network.yaml","added":true,"what":"workspace network config"}'
