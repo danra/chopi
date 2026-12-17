@@ -169,7 +169,7 @@ notify_reload() {
     [ "$added" = true ] && group="$ADD_NETWORK_GROUP"
     case "$1" in
         failed) notify "$group" "$LOG" "$what reload failed" \
-                    "Your edit to $name did not take effect" "$NOTIFY_ALERT_SECS" ;;
+                    "Your edit to $name did NOT take effect" "$NOTIFY_ALERT_SECS" ;;
         ok)     notify "$group" "$LOG" "$what reloaded" \
                     "Your edit to $name took effect" "$NOTIFY_CONFIRM_SECS" ;;
     esac

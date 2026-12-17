@@ -1046,7 +1046,7 @@ reload_banner() {
     group="$(reload_banner_group "$4" "$network" "$ws_network" "$token_key")"
     case "$1" in
         ok)     echo "$2 reloaded --message Your edit to $name took effect --group $group --timeout $NOTIFY_CONFIRM_SECS" ;;
-        failed) echo "$2 reload failed --message Your edit to $name did not take effect --group $group --timeout $NOTIFY_ALERT_SECS" ;;
+        failed) echo "$2 reload failed --message Your edit to $name did NOT take effect --group $group --timeout $NOTIFY_ALERT_SECS" ;;
     esac
 }
 
