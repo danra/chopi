@@ -160,7 +160,7 @@ assert_eq "$out" "[chopi-proxy.sh] DENY  tele.example:443  @ T2" "a deny with an
 
 # The deny hook (the macOS notification in the live proxy) never fires for known denies.
 # record_hook stands in for each hook in turn.
-record_hook() { arity 2; printf 'HOOK(%s):%s\n' "$1" "$2"; }
+record_hook() { arity 2; local kind="$1" host="$2"; printf 'HOOK(%s):%s\n' "$kind" "$host"; }
 out="$(printf '%s\n' "$known_deny" | classify_log "chopi-proxy.sh" record_hook "" false)"
 assert_not_contains "$out" "HOOK(" "known deny does NOT fire the deny hook (no notification)"
 out="$(printf '%s\n' "$unknown_deny" | classify_log "chopi-proxy.sh" record_hook "" false)"
@@ -276,7 +276,7 @@ assert_eq "$out" "[chopi-proxy.sh] NETWORK CONFIG RELOAD FAILED (previous config
     "a failed reload missing the error field still surfaces loud"
 
 # The reload hook (the macOS notification in the live proxy) tells failures from successes.
-record_reload_hook() { arity 2; printf 'HOOK:%s%s\n' "$1" "${2:+ $2}"; }
+record_reload_hook() { arity 2; local status="$1" line="$2"; printf 'HOOK:%s%s\n' "$status" "${line:+ $line}"; }
 out="$(printf '%s\n' "$reload_fail" | classify_log "chopi-proxy.sh" "" record_reload_hook false)"
 assert_contains "$out" "HOOK:failed" "a failed reload fires the reload hook with 'failed'"
 assert_not_contains "$out" "HOOK:ok" "  -> and not with 'ok'"
@@ -540,8 +540,9 @@ user_tmpdir="$TMPDIR/user tmp"
 
 # start_proxy_with PLAN [USER_TMPDIR] -- start a session proxy under the stub.
 start_proxy_with() {
+    local plan="$1" user_tmpdir="${2-$user_tmpdir}"
     : > "$TMPDIR/stub-args"
-    STUB_PLAN="$1" launch_session_proxy "$TMPDIR/network.yaml" "" "${2-$user_tmpdir}" \
+    STUB_PLAN="$plan" launch_session_proxy "$TMPDIR/network.yaml" "" "$user_tmpdir" \
         "$TMPDIR/ws/$DEFAULT_NETWORK_CONFIG" && await_session_proxy
 }
 
@@ -666,7 +667,7 @@ assert_absent "$TMPDIR/opt-value" "  -> with nothing started"
 # ---------------------------------------------------------------------------
 echo "make_private_dir (the run dir holding the token-bearing socket is ours alone)"
 # ---------------------------------------------------------------------------
-perms() { stat -f %Lp "$1"; }
+perms() { local path="$1"; stat -f %Lp "$path"; }
 priv="$TMPDIR/private"
 make_private_dir "$priv"; st=$?
 assert_zero "$st" "a missing dir is created"
@@ -711,10 +712,13 @@ for cmd in code vim open; do
         "$cmd" "$TMPDIR/opened" > "$TMPDIR/editors/$cmd"
     chmod +x "$TMPDIR/editors/$cmd"
 done
-# opened_with VISUAL EDITOR -- how open_in_gui_editor opens the log, given those settings.
+# opened_with VISUAL_SETTING EDITOR_SETTING -- how open_in_gui_editor opens the log, given those
+# settings of VISUAL and EDITOR.
 opened_with() {
+    local visual_setting="$1" editor_setting="$2"
     : > "$TMPDIR/opened"
-    ( PATH="$TMPDIR/editors:$PATH" VISUAL="$1" EDITOR="$2" open_in_gui_editor /logs/proxy.log )
+    ( PATH="$TMPDIR/editors:$PATH" VISUAL="$visual_setting" EDITOR="$editor_setting" \
+        open_in_gui_editor /logs/proxy.log )
     cat "$TMPDIR/opened"
 }
 
@@ -768,7 +772,7 @@ proxy_functions() {
 # shellcheck disable=SC2034,SC2329
 banner_sequence="$(
     eval "$(proxy_functions notify_reload to_deny_banners)"
-    notify() { printf '%s %s\n' "$1" "$3"; }
+    notify() { local group="$1" subtitle="$3"; printf '%s %s\n' "$group" "$subtitle"; }
     exec 5>/dev/null  # the pipe into deny_banners
     NETWORK_GROUP='group(/config/network.yaml /config/ws/network.yaml gh)'
     ADD_NETWORK_GROUP='group(/config/ws/network.yaml /config/network.yaml gh)'
@@ -793,7 +797,7 @@ banners_of() {
     (
         set -euo pipefail
         eval "$(proxy_functions notify_deny to_deny_banners deny_banners take_deny_line notify_reload)"
-        notify() { case "$3" in 'connection denied') printf '%s\n' "$4" ;; esac; }
+        notify() { local subtitle="$3" message="$4"; case "$subtitle" in 'connection denied') printf '%s\n' "$message" ;; esac; }
         PARENT_PID=1 LOG=log NETWORK_GROUP=base ADD_NETWORK_GROUP=added DENY_HOLD_SECS=2
         "$@" 5>&1 >/dev/null | deny_banners
     )
@@ -815,7 +819,7 @@ DENY b.com
 DENY c.com" "the banner due goes up as the hold ends, with no further denial to prompt it"
 
 # shellcheck disable=SC2329
-deny_around_reload() { deny_all a.com; notify_reload "$1" '{}'; deny_all a.com; }
+deny_around_reload() { local status="$1"; deny_all a.com; notify_reload "$status" '{}'; deny_all a.com; }
 assert_eq "$(banners_of deny_around_reload ok)" "DENY a.com
 DENY a.com" "a host still denied after a config reload gets a banner again"
 assert_eq "$(banners_of deny_around_reload failed)" "DENY a.com" \
@@ -827,7 +831,7 @@ assert_eq "$(banners_of deny_due_around_reload)" "DENY a.com
 DENY b.com" "a host due a banner as the config reloads is named in it once"
 
 # shellcheck disable=SC2329
-deny_held_across_reload() { deny_all a.com b.com; notify_reload "$1" '{}'; }
+deny_held_across_reload() { local status="$1"; deny_all a.com b.com; notify_reload "$status" '{}'; }
 assert_eq "$(banners_of deny_held_across_reload ok)" "DENY a.com" \
     "a host held as the config reloads gets no banner, which would follow the confirmation"
 assert_eq "$(banners_of deny_held_across_reload failed)" "DENY a.com

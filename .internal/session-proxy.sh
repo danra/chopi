@@ -179,8 +179,9 @@ session_proxy_alive() {
 #
 # usage: abandon_session_proxy [REASON]
 abandon_session_proxy() {
+    local reason="${1-}"
     cat "$SESSION_PROXY_ERR" >&2
-    [ $# -eq 0 ] || echo "$1" >&2
+    [ $# -eq 0 ] || echo "$reason" >&2
     stop_session_proxy
 }
 

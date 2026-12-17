@@ -78,7 +78,7 @@ slot_review_target() {
     return 1
 }
 
-# Collect into PATCH_PATHS the paths that patch $1 would write to.
+# Collect into PATCH_PATHS the paths that PATCH would write to.
 PATCH_PATHS=()
 collect_patch_paths() {
     arity 1
@@ -92,9 +92,9 @@ collect_patch_paths() {
     done < <(git apply --numstat -z "$patch" 2>/dev/null)
 }
 
-# Collect into REFUSED_PATHS which of the paths $3... target $1 refuses, if any. A directory
-# target must have all paths nested inside it and outside git's own directory, and a file target
-# refuses all paths except its own basename $2.
+# Collect into REFUSED_PATHS which of PATHS... TARGET refuses, if any. A directory target must
+# have all paths nested inside it and outside git's own directory, and a file target refuses all
+# paths except its own basename SINGLE_FILE_TARGET.
 REFUSED_PATHS=()
 collect_refused_patch_paths() {
     arity_min 2
@@ -110,9 +110,9 @@ collect_refused_patch_paths() {
     done
 }
 
-# Collect into DIRTY_PATHS which of the paths $3... already have uncommitted changes in the
-# worktree at $1, where the patch applies below prefix $2 (empty when the target is the worktree
-# root itself).
+# Collect into DIRTY_PATHS which of PATHS... already have uncommitted changes in the worktree at
+# WORKTREE_ROOT, where the patch applies below prefix WRITE_TARGET_PREFIX_IN_WORKTREE (empty when
+# the target is the worktree root itself).
 DIRTY_PATHS=()
 collect_dirty_patch_paths() {
     arity_min 2
@@ -158,22 +158,25 @@ leave_patch() {
 # Extract the patch subject which becomes the first line of the commit message
 patch_subject() {
     arity 1
-    awk '/^Subject: / { sub(/^Subject: (\[PATCH\] )?/, ""); print; exit }' "$1"
+    local patch="$1"
+    awk '/^Subject: / { sub(/^Subject: (\[PATCH\] )?/, ""); print; exit }' "$patch"
 }
 
 # Extract the patch body which becomes the rest of the commit message
 patch_body() {
     arity 1
+    local patch="$1"
     awk 'BEGIN { headers = 1 }
          /^---$/ { exit }
          headers && /^$/ { headers = 0; next }
          headers { next }
-         { print }' "$1"
+         { print }' "$patch"
 }
 
 raw_patch_diff() {
     arity 1
-    awk 'in_diff; /^---$/ { in_diff = 1 }' "$1"
+    local patch="$1"
+    awk 'in_diff; /^---$/ { in_diff = 1 }' "$patch"
 }
 
 # True iff the patch has an empty (whitespace-only) diff section.
@@ -191,8 +194,9 @@ patch_diff_is_empty() {
 # Print the patch subject quoted and indented (if it has one, which is normally the case)
 pretty_patch_subject() {
     arity 1
+    local patch="$1"
     local subject
-    subject="$(patch_subject "$1")"
+    subject="$(patch_subject "$patch")"
     [ -n "$subject" ] && printf '  "%s"\n' "$subject"
     return 0
 }
@@ -240,7 +244,7 @@ copy_worktree_index() {
 }
 
 # Copy the worktree's index and `git apply` a patch to the copy, so we can see the effect
-# without touching the real target's git index and worktree. $4... are extra flags for
+# without touching the real target's git index and worktree. FLAGS... are extra flags for
 # git apply. SIMULATED_APPLY_INDEX holds the result.
 #
 # Returns non-zero when the patch did not apply cleanly, which still leaves an index to read:
@@ -340,9 +344,9 @@ pretty_patch_diff_no_repo() {
     diff_no_index "$work" -- a b || return 1
 }
 
-# Show a patch $1 to the reviewer: first the commit message, then a diff stat, then the diff.
-# $2 is the safe write target and $3 is the directory the patch applies in.
-# $7... are the paths the patch writes to.
+# Show PATCH to the reviewer: first the commit message, then a diff stat, then the diff.
+# TARGET is the safe write target and APPLY_DIR is the directory the patch applies in.
+# PATHS... are the paths the patch writes to.
 #
 # Summary and diff both come from git, so they arrive in the reviewer's own diff settings: their
 # colors, their whitespace highlighting, their rename detection. Written straight to the terminal,
@@ -384,7 +388,7 @@ show_patch() {
     echo
 }
 
-# Account for a patch that leaves the target as it is, $2 saying which way it does: nothing to
+# Account for a patch that leaves the target as it is, REASON saying which way it does: nothing to
 # write and nothing to decide, so it is counted and dropped without putting it to a reviewer whose
 # every answer would come to the same thing.
 handle_noop_patch() {

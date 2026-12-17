@@ -17,8 +17,8 @@ header() {
     printf '════════════════════════════════════════════════════════════════════════════\n'
 }
 
-ok()   { arity 1; pass=$((pass + 1)); printf '  ok   %s\n' "$1"; }
-bad()  { arity 1; fail=$((fail + 1)); printf '  FAIL %s\n' "$1"; }
+ok()   { arity 1; local desc="$1"; pass=$((pass + 1)); printf '  ok   %s\n' "$desc"; }
+bad()  { arity 1; local desc="$1"; fail=$((fail + 1)); printf '  FAIL %s\n' "$desc"; }
 
 assert_eq() {
     arity 3
@@ -99,14 +99,15 @@ assert_nonzero() {
 # stray behind.
 assert_pid_exits() {
     arity 2
+    local pid="$1" msg="$2"
     local _ st
-    case "$1" in
-        ''|*[!0-9]*) bad "$2 (no PID to watch: '$1')"; return ;;
+    case "$pid" in
+        ''|*[!0-9]*) bad "$msg (no PID to watch: '$pid')"; return ;;
     esac
-    for _ in {1..30}; do kill -0 "$1" 2>/dev/null || break; sleep 0.1; done
-    kill -0 "$1" 2>/dev/null; st=$?
-    assert_nonzero "$st" "$2"
-    [ "$st" -ne 0 ] || kill "$1"
+    for _ in {1..30}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    kill -0 "$pid" 2>/dev/null; st=$?
+    assert_nonzero "$st" "$msg"
+    [ "$st" -ne 0 ] || kill "$pid"
 }
 
 # assert_absent PATH DESC -- nothing exists at PATH (a denied write left no trace)
@@ -171,7 +172,8 @@ make_repo() {
 # shellcheck disable=SC2034  # the fixture globals are consumed by the sourcing suites
 make_workspace() {
     arity 1
-    work="$TMPDIR/$1/mono/pkg"; mkdir -p "$work"
+    local name="$1"
+    work="$TMPDIR/$name/mono/pkg"; mkdir -p "$work"
     work_real="$(realpath "$work")"
     mono_real="$(dirname "$work_real")"
 }
@@ -181,7 +183,8 @@ make_workspace() {
 # don't lean on the code they exercise.
 in_progress() {
     arity 1
-    ( cd "$1" || exit 0
+    local dir="$1"
+    ( cd "$dir" || exit 0
       [ -d "$(git rev-parse --git-path rebase-merge)" ] && { printf 'rebase'; exit 0; }
       [ -d "$(git rev-parse --git-path sequencer)" ]    && { printf 'sequencer'; exit 0; }
       exit 0 )
@@ -251,7 +254,8 @@ nul_record() {
 # upper_case_name FILE -- FILE, its name in upper case: the same file on a case-insensitive volume.
 upper_case_name() {
     arity 1
-    printf '%s/%s' "${1%/*}" "$(basename "$1" | tr '[:lower:]' '[:upper:]')"
+    local file="$1"
+    printf '%s/%s' "${file%/*}" "$(basename "$file" | tr '[:lower:]' '[:upper:]')"
 }
 
 summary() {

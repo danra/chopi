@@ -29,7 +29,7 @@ HOME="$home"; export HOME
 target="$TMPDIR/guidelines"
 config="$TMPDIR/config.sh"
 
-# Write a sandbox config at $1 whose safe write targets are the remaining arguments.
+# Write a sandbox config at FILE whose safe write targets are the remaining arguments.
 write_config() {
     local file="$1"; shift
     {
@@ -45,7 +45,7 @@ write_config "$config" "$target"
 work="$TMPDIR/work"
 make_repo "$work"
 
-# Build workspace $1's queue the way chopi does: source config $2, validate it, then create the
+# Build WORKSPACE's queue the way chopi does: source config CFG, validate it, then create the
 # queue from the paths validation left. The config is the whole input, landing in a local of its
 # own, so the slots are always what the review is later given; a case that wants them to differ
 # plants its slot by hand. A config that doesn't validate says so rather than failing further down.
@@ -73,9 +73,9 @@ reset_fixture() {
 # Number of commits in the fresh fixture: make_repo's init commit, and "add guidelines".
 fixture_num_commits=2
 
-# Queue a patch named $1 into slot $2, whose diff appends line $3 to file $4 of target $5, the way
-# the sandboxed command is told to build one: edit a copy, diff it against the target, wrap it in
-# a message.
+# Queue a patch named SLUG into slot INTO, whose diff appends LINE to FILE of target AGAINST, the
+# way the sandboxed command is told to build one: edit a copy, diff it against the target, wrap it
+# in a message.
 queue_patch_into() {
     arity 5
     local slug="$1" into="$2" line="$3" file="$4" against="$5"
@@ -92,10 +92,11 @@ queue_patch_into() {
 # The common case: a patch for the suite's own target.
 queue_patch() {
     arity 2
-    queue_patch_into "$1" "$slot" "$2" Guidelines.md "$target"
+    local slug="$1" line="$2"
+    queue_patch_into "$slug" "$slot" "$line" Guidelines.md "$target"
 }
 
-# Queue a patch named $1 into slot $2 under subject $3, its diff read from stdin. For the shapes
+# Queue a patch named SLUG into slot INTO under SUBJECT, its diff read from stdin. For the shapes
 # a diff against the target cannot produce: a file it doesn't have yet, a patch with no diff.
 # The From: is an identity no fixture repo carries, so a commit's author observably came from
 # the patch.
@@ -111,7 +112,7 @@ queue_raw_patch() {
     } > "$into/$slug.patch"
 }
 
-# A diff creating file $1 holding the single line $2.
+# A diff creating file PATH holding the single line LINE.
 creating_diff() {
     arity 2
     local path="$1" line="$2"
@@ -144,15 +145,16 @@ under_pty() {
     with_test_env script -q /dev/null "$@" 2>&1 | tr -d '\r'
 }
 
-# Output $1 with git's diff colors dropped, for assertions about what a review says rather than
+# Output TEXT with git's diff colors dropped, for assertions about what a review says rather than
 # about how it looks. Kept out of under_pty so that the coloring itself can still be asserted on.
 uncolored() {
     arity 1
-    printf '%s' "$1" | sed $'s/\033\[[0-9;]*m//g'
+    local text="$1"
+    printf '%s' "$text" | sed $'s/\033\[[0-9;]*m//g'
 }
 esc="$(printf '\033')"
 
-# Review against config $1, typing answers $2... run_review is the same against the suite's own.
+# Review against config CFG, typing ANSWERS... run_review is the same against the suite's own.
 review_with() {
     local cfg="$1"; shift
     answers "$@" | under_pty "$repo/bin/chopi-review" --config "$cfg"
@@ -162,14 +164,14 @@ run_review() {
     review_with "$config" "$@"
 }
 
-# Review queue $1 alone, against the suite's config, typing answers $2...
+# Review queue Q alone, against the suite's config, typing ANSWERS...
 review_queue() {
     local q="$1"; shift
     answers "$@" | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$q"
 }
 
-# Move dir $1 to $2, leaving a symlink to it in its place
-link_aside() { arity 2; mv "$1" "$2"; ln -s "$2" "$1"; }
+# Move DIR to DEST, leaving a symlink to it in its place
+link_aside() { arity 2; local dir="$1" dest="$2"; mv "$dir" "$dest"; ln -s "$dest" "$dir"; }
 
 target_log()  { arity 0; git -C "$target" log --format='%s' -1; }
 target_num_commits(){ arity 0; git -C "$target" rev-list --count HEAD; }

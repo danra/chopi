@@ -32,7 +32,8 @@ rc_fixture() {
 # trailing newline.
 rc_bytes() {
     arity 1
-    cat "$1"
+    local file="$1"
+    cat "$file"
     printf '|'
 }
 

@@ -32,8 +32,9 @@ deny
 
 probe_read() {
     arity 1
-    case "$deny_paths" in *"$NL$1$NL"*) return "$PROBE_READ_DENIED" ;; esac
-    [ -f "$1" ] && return "$PROBE_READ_OK"
+    local path="$1"
+    case "$deny_paths" in *"$NL$path$NL"*) return "$PROBE_READ_DENIED" ;; esac
+    [ -f "$path" ] && return "$PROBE_READ_OK"
     return "$PROBE_READ_SKIP"
 }
 

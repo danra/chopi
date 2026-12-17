@@ -20,7 +20,8 @@ unset _script_dir
 CHOPI_REAL_HOME="$(realpath_or_self "$HOME")"
 CHOPI_PATCH_QUEUE_ROOT="${CHOPI_REAL_HOME%/}/.chopi/patch-queue"
 
-# Print the canonical path of configured target $1, resolving a relative one against workspace $2.
+# Print the canonical path of configured target TARGET_PATH, resolving a relative one against
+# WORKSPACE.
 target_real_path() {
     arity 2
     local target_path="$1" workspace="$2"
@@ -31,7 +32,7 @@ target_real_path() {
     realpath_or_self "$target_path"
 }
 
-# Print the slot under queue $1 that holds the patches for target $2. Composed in one place,
+# Print the slot under QUEUE_DIR that holds the patches for target PATH. Composed in one place,
 # since chopi creates the slot and the profiles grant write inside exactly it.
 #
 # A queue and a slot are both named by path_id -- a queue per workspace, a slot per target
@@ -44,41 +45,45 @@ slot_dir() {
     printf '%s/%s' "$queue_dir" "$id"
 }
 
-# Set array VAR to the slots under queue $2, one per safe write target and in the same order, so
+# Set array VAR to the slots under QUEUE, one per safe write target and in the same order, so
 # index i of each names the same target. On failure VAR is left untouched, never a partial list.
 #
 # usage: queue_slots VAR QUEUE
 queue_slots() {
     arity 2
+    local _qs_var="$1" _qs_queue="$2"
     local _qs_path _qs_slot _qs_all=()
     for _qs_path in "${CHOPI_WRITE_TARGET_PATHS[@]+"${CHOPI_WRITE_TARGET_PATHS[@]}"}"; do
-        _qs_slot="$(slot_dir "$2" "$_qs_path")" || return 1
+        _qs_slot="$(slot_dir "$_qs_queue" "$_qs_path")" || return 1
         _qs_all+=("$_qs_slot")
     done
-    eval "$1=(\${_qs_all[@]+\"\${_qs_all[@]}\"})"
+    eval "$_qs_var=(\${_qs_all[@]+\"\${_qs_all[@]}\"})"
 }
 
 has_dotdot_component() {
     arity 1
-    case "/$1/" in */../*) return 0 ;; esac
+    local path="$1"
+    case "/$path/" in */../*) return 0 ;; esac
     return 1
 }
 
 has_git_component() {
     arity 1
-    case "/$1/" in */.git/*) return 0 ;; esac
+    local path="$1"
+    case "/$path/" in */.git/*) return 0 ;; esac
     return 1
 }
 
 # Handles cases with no visible .git component (bare repo, separate git dir)
 is_git_dir() {
     arity 1
-    git rev-parse --resolve-git-dir "$1" >/dev/null 2>&1
+    local path="$1"
+    git rev-parse --resolve-git-dir "$path" >/dev/null 2>&1
 }
 
-# Prints the git dir (usually .git) that path $1 is in, if there is one: the path itself, or the
-# nearest directory above it that is one, up to and including limit $2. Both are absolute, and
-# $1 is at or under $2.
+# Prints the git dir (usually .git) that PATH is in, if there is one: the path itself, or the
+# nearest directory above it that is one, up to and including LIMIT. Both are absolute, and
+# PATH is at or under LIMIT.
 enclosing_git_dir() {
     arity 2
     local path="$1" limit="$2"
@@ -166,7 +171,8 @@ validate_write_target() {
 CHOPI_WRITE_TARGET_PATHS=()
 validate_write_targets() {
     arity 2
-    validate_write_targets_on_missing "$1" "$2" refuse
+    local workspace="$1" prog="$2"
+    validate_write_targets_on_missing "$workspace" "$prog" refuse
 }
 
 # usage: validate_write_targets_on_missing WORKSPACE PROG refuse|skip
@@ -235,8 +241,8 @@ validate_write_targets_on_missing() {
     CHOPI_WRITE_TARGET_PATHS=("${paths[@]+"${paths[@]}"}")
 }
 
-# Create queue or slot dir $1 holding its $2 (WORKSPACE/TARGET) record naming path $3, or check
-# the record of one already there.
+# Create queue or slot DIR holding its NAME (WORKSPACE/TARGET) record naming PATH, or check the
+# record of one already there.
 ensure_recorded_dir() {
     arity 3
     local dir="$1" name="$2" path="$3"
@@ -271,7 +277,7 @@ ensure_recorded_dir() {
     return 1
 }
 
-# Refuse queue node $1 -- a dir chopi makes for the patch queue, there or yet to be made -- unless
+# Refuse queue NODE -- a dir chopi makes for the patch queue, there or yet to be made -- unless
 # its path is the one Seatbelt matches, which the profiles' rules name: refuse a symlink, which
 # hands the grants to what it points at, and a dir spelled in another case on disk, which a
 # case-insensitive volume finds all the same, but Seatbelt does not. Either leaves the denies
@@ -374,7 +380,7 @@ clear_retired_slots() {
     return 1
 }
 
-# Print the path recorded in WORKSPACE/TARGET, file $2 of queue or slot directory $1,
+# Print the path recorded in WORKSPACE/TARGET, file NAME of queue or slot directory DIR,
 # or nothing when there is no record or it doesn't belong to that directory.
 #
 # Every such directory is named using a digest of the path it represents, and that's verified
@@ -400,8 +406,8 @@ verified_record() {
 }
 
 # The workspace a queue belongs to, and the target a slot patches.
-queue_workspace() { arity 1; verified_record "$1" WORKSPACE; }
-slot_target()     { arity 1; verified_record "$1" TARGET; }
+queue_workspace() { arity 1; local queue_dir="$1"; verified_record "$queue_dir" WORKSPACE; }
+slot_target()     { arity 1; local slot="$1"; verified_record "$slot" TARGET; }
 
 # Print a Seatbelt rule of ACTION on target PATH: a file target gets a literal one, as subpath
 # would also match a descendant of a directory later swapped in at the same path. Not-a-file can
@@ -410,13 +416,14 @@ slot_target()     { arity 1; verified_record "$1" TARGET; }
 # usage: target_rule ACTION PATH
 target_rule() {
     arity 2
+    local action="$1" path="$2"
     local scope=subpath
-    [ -f "$2" ] && scope=literal
-    rule "$1" "$scope" "$2"
+    [ -f "$path" ] && scope=literal
+    rule "$action" "$scope" "$path"
 }
 
-# Seatbelt profile granting the session's queue $2 and safe write targets read, the queue's slots
-# write, and the in-session queueing helper script.
+# Seatbelt profile granting the session's queue QUEUE_DIR and safe write targets read, the
+# queue's slots write, and the in-session queueing helper script.
 write_patch_queue_grant_profile() {
     arity 2
     local profile_path="$1" queue_dir="$2" path slot slots=() parents=()
@@ -444,9 +451,9 @@ write_patch_queue_grant_profile() {
     } > "$profile_path"
 }
 
-# Seatbelt profile denying writes to the records of the slots of the session's queue $2, and to
-# the session's safe write targets. The slots and the targets are pinned, so that nothing can be
-# carried out from under a deny.
+# Seatbelt profile denying writes to the records of the slots of the session's queue QUEUE_DIR,
+# and to the session's safe write targets. The slots and the targets are pinned, so that nothing
+# can be carried out from under a deny.
 write_patch_queue_deny_profile() {
     arity 2
     local profile_path="$1" queue_dir="$2" path slot slots=() parents=()
@@ -467,7 +474,7 @@ write_patch_queue_deny_profile() {
     } > "$profile_path"
 }
 
-# Collect the pending patches under queue or slot dir $1 into PENDING_PATCHES, oldest first.
+# Collect the pending patches under queue or slot DIR into PENDING_PATCHES, oldest first.
 PENDING_PATCHES=()
 collect_pending_patches() {
     arity 1
@@ -486,20 +493,21 @@ collect_pending_patches() {
     )
 }
 
-# collect_pending_patches on workspace queue $1, refusing it, as validate_queue_root does the root,
-# if it or any slot in it has a path other than the one Seatbelt matches (check_queue_node):
-# collect_pending_patches does not follow symlinks, and would read a symlinked queue or slot as
-# empty. A symlink is refused even when dangling: later writes would follow it. Globbed slot names
-# are spelled as on disk, so only the queue, which the exit offer names as chopi spells it, needs
-# its case checked.
+# collect_pending_patches on workspace queue QUEUE_DIR, refusing it, as validate_queue_root does
+# the root, if it or any slot in it has a path other than the one Seatbelt matches
+# (check_queue_node): collect_pending_patches does not follow symlinks, and would read a symlinked
+# queue or slot as empty. A symlink is refused even when dangling: later writes would follow it.
+# Globbed slot names are spelled as on disk, so only the queue, which the exit offer names as chopi
+# spells it, needs its case checked.
 collect_queue_patches() {
     arity 1
+    local queue_dir="$1"
     local slot
-    check_queue_node "$1" || return 1
-    for slot in "$1"/*; do
+    check_queue_node "$queue_dir" || return 1
+    for slot in "$queue_dir"/*; do
         [ ! -L "$slot" ] || check_queue_node "$slot" || return 1
     done
-    collect_pending_patches "$1"
+    collect_pending_patches "$queue_dir"
 }
 
 # Offer to review the patches queue for the workspace the sandboxed command ran in, succeeding

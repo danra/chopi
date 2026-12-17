@@ -68,12 +68,13 @@ main() {
 # usage: is_allowlist_entry ENTRY
 is_allowlist_entry() {
     arity 1
-    [[ "$1" =~ ^[A-Za-z0-9._-]+/([A-Za-z0-9._-]+|\*)$ ]]
+    local entry="$1"
+    [[ "$entry" =~ ^[A-Za-z0-9._-]+/([A-Za-z0-9._-]+|\*)$ ]]
 }
 
 # deny_pkt -- print a git smart-HTTP body that makes git fail with "remote error: <message>":
-# the service advertisement preamble, a flush pkt, then an ERR pkt-line. $1 is the git service
-# name, $2 the message (ASCII only: the pkt-line length prefixes are byte counts).
+# the service advertisement preamble, a flush pkt, then an ERR pkt-line. SERVICE is the git
+# service name, MESSAGE the message (ASCII only: the pkt-line length prefixes are byte counts).
 deny_pkt() {
     arity 2
     local service="$1" message="$2"
@@ -84,10 +85,10 @@ deny_pkt() {
 
 # emit_caddyfile -- assemble the Caddyfile from the fragments and fill every slot except the
 # caller-filled ones: @@CHOPI_AUTH@@ / @@CHOPI_API_AUTH@@ (in-memory credential fills, so this
-# generator never handles the token itself). $1 is the allowlist regex alternation; when it is
-# empty the credentialed fragments are dropped entirely, so no push route and no authed API route
-# exist at all. $2 is the owner/* owners' alternation; when it is empty the code search and org
-# routes are dropped likewise.
+# generator never handles the token itself). ALLOWLIST_REGEX is the allowlist regex alternation;
+# when it is empty the credentialed fragments are dropped entirely, so no push route and no authed
+# API route exist at all. OWNERS_REGEX is the owner/* owners' alternation; when it is empty the code
+# search and org routes are dropped likewise.
 emit_caddyfile() {
     arity 2
     local allowlist_regex="$1" owners_regex="$2"

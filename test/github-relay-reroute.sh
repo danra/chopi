@@ -47,7 +47,8 @@ export GIT_CONFIG_COUNT="$i"
 # reroute_in DIR -- run the check from DIR, as the wrapper runs it from the run dir.
 reroute_in() {
     arity 1
-    ( cd "$1" && is_github_relay_reroute_effective "$GITHUB_RELAY_PORT" )
+    local dir="$1"
+    ( cd "$dir" && is_github_relay_reroute_effective "$GITHUB_RELAY_PORT" )
 }
 
 empty="$WORK/empty"; : > "$empty"

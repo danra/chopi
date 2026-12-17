@@ -73,9 +73,9 @@ validate_name() {
     fi
 }
 
-# True iff the path at $2 is registered as a worktree that git considers prunable: its
-# directory was deleted manually rather than with 'git worktree remove', leaving a stale
-# registration. $1 is a file holding 'git worktree list --porcelain -z' output.
+# True iff PATH is registered as a worktree that git considers prunable: its directory was
+# deleted manually rather than with 'git worktree remove', leaving a stale registration.
+# WT_LIST is a file holding 'git worktree list --porcelain -z' output.
 is_prunable_worktree() {
     arity 2
     local wt_list="$1" path="$2"

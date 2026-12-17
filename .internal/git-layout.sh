@@ -39,7 +39,7 @@ refuse_git_location_env() {
 }
 
 # Refuse a (non-empty) file-equivalent of GIT_ALTERNATE_OBJECT_DIRECTORIES.
-# $1 is the git dir whose object store to check (the shared git dir, or a submodule
+# GITDIR is the git dir whose object store to check (the shared git dir, or a submodule
 # gitdir).
 refuse_object_alternates() {
     arity 1
@@ -68,7 +68,7 @@ refuse_relocated_ref_storage() {
     return 1
 }
 
-# Refuse a submodule whose gitdir $2 is embedded inside its worktree $1 instead of absorbed
+# Refuse a submodule whose GITDIR is embedded inside its WORKTREE instead of absorbed
 # under the superproject's git dir, as git has kept it since 1.7.8. The hardening profile's
 # blanket write-deny covers absorbed gitdirs; an embedded one sits in the writable
 # workspace, its config and hooks open to the sandboxed command.
@@ -86,7 +86,7 @@ refuse_embedded_submodule_gitdir() {
     return 1
 }
 
-# Report the exec-capable git sequencing operation in progress in worktree $1, if any:
+# Report the exec-capable git sequencing operation in progress in WORKTREE, if any:
 # prints 'rebase' or 'sequencer' (a cherry-pick/revert sequence), else nothing.
 #
 # The apply/`git am` backend and a single (non-sequence) cherry-pick/revert have no `exec`
@@ -110,13 +110,14 @@ inflight_exec_sequencing() {
 # phrase used in the refuse/abort messages, so the two callers state it identically.
 sequencing_phrase() {
     arity 1
-    case "$1" in
+    local op="$1"
+    case "$op" in
         rebase) printf 'rebase' ;;
         *)      printf 'cherry-pick/revert sequence' ;;
     esac
 }
 
-# Refuse to start when worktree $1 already has an exec-capable sequencing op in progress,
+# Refuse to start when WORKTREE already has an exec-capable sequencing op in progress,
 # unless an interactive user explicitly consents. Chopi aborts such an op when it exits, so
 # the gate guarantees it never aborts one the developer began outside chopi without their
 # consent. Non-interactively there is nobody to ask (and stdin belongs to the sandboxed
@@ -149,23 +150,24 @@ refuse_inflight_sequencing() {
     return 1
 }
 
-# Print the physical root of the git worktree enclosing dir $1, or fail if
+# Print the physical root of the git worktree enclosing DIR, or fail if
 # the dir is not inside a git worktree.
 scrubbed_toplevel() {
     arity 1
+    local dir="$1"
 
     # Unset env location-overrides to avoid being misled.
     local var scrubbed_env
     scrubbed_env=(env)
     for var in "${CHOPI_GIT_LOCATION_ENV_VARS[@]}"; do scrubbed_env+=(-u "$var"); done
 
-    local dir="$1" toplevel
+    local toplevel
     toplevel="$("${scrubbed_env[@]}" git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || return 1
     [ -n "$toplevel" ] || return 1
     realpath "$toplevel"
 }
 
-# Refuse unless $1 (a physical path, as from `pwd -P`) is the root of a git worktree.
+# Refuse unless DIR (a physical path, as from `pwd -P`) is the root of a git worktree.
 # The refusal covers two separate cases:
 # - Unsupported git setup
 # - Just not a git worktree (no .git)
@@ -221,13 +223,16 @@ CHOPI_GIT_TARGET_SUB_MAIN_WORKTREES=()
 CHOPI_GIT_TARGET_SUB_GITDIRS=()
 
 # Resolve the main worktree path
-# 99.9% of the cases it is just $1, the first record returned by `git worktree list`
+# 99.9% of the cases it is just FIRST_LISTED_WORKTREE, the first record returned by
+# `git worktree list`
 # Also correctly handles the 0.1% edge-cases:
-#   - In a submodule (or a linked worktree thereof...), $1 is the submodule's gitdir when it should
-#     just be the worktree's dir; The gitdir does have core.worktree correctly pointing to the main
-#     worktree of the submodule, but `worktree list` doesn't resolve it (git 2.55).
-#   - In a repo initialized with `--separate-git-dir`, $1 is the separate gitdir, and it has
-#     no core.worktree back-pointer; only the worktree's .git points to the gitdir (git 2.55).
+#   - In a submodule (or a linked worktree thereof...), FIRST_LISTED_WORKTREE is the submodule's
+#     gitdir when it should just be the worktree's dir; The gitdir does have core.worktree correctly
+#     pointing to the main worktree of the submodule, but `worktree list` doesn't resolve it
+#     (git 2.55).
+#   - In a repo initialized with `--separate-git-dir`, FIRST_LISTED_WORKTREE is the separate
+#     gitdir, and it has no core.worktree back-pointer; only the worktree's .git points to the
+#     gitdir (git 2.55).
 # There are also edge-cases in which we genuinely can't resolve the main worktree, so we print
 # nothing and let downstream deal with that case:
 #   - a bare repo: there is just no main worktree
@@ -323,8 +328,8 @@ collect_layout() {
     collect_submodules "$CHOPI_GIT_TARGET_WORKTREE" || return 1
 }
 
-# Print one aligned "name = value" line per value in $2.., or a "(none)" placeholder
-# when no values follow.
+# Print one aligned "NAME = VALUE" line per VALUE..., or a "(none)" placeholder
+# when no VALUE follows.
 print_layout_var() {
     local name="$1"; shift
     if [ "$#" -eq 0 ]; then set -- "(none)"; fi

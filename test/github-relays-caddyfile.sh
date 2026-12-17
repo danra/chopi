@@ -15,15 +15,20 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/chopi-github-relay.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 # extract_re FILE MATCHER -- the regex from a "@MATCHER path_regexp <re>" line
-extract_re() { arity 2; grep -E "@$2 path_regexp " "$1" | sed -E 's/.*path_regexp //'; }
+extract_re() { arity 2; local file="$1" matcher="$2"; grep -E "@$matcher path_regexp " "$file" | sed -E 's/.*path_regexp //'; }
 # extract_block_re TEXT DIRECTIVE -- the regex from TEXT's indented "DIRECTIVE <re>" line, a block
 # matcher's (DIRECTIVE is an ERE, so escape its braces)
-extract_block_re() { arity 2; grep -E "^\s*$2 " <<< "$1" | sed -E "s/^[[:space:]]*$2 //"; }
+extract_block_re() {
+    arity 2
+    local text="$1" directive="$2"
+    grep -E "^\s*$directive " <<< "$text" | sed -E "s/^[[:space:]]*$directive //"
+}
 # fragment FILE NAME -- FILE's text of the fragment whose header line contains NAME, up to the
 # next fragment's header (every .caddy fragment opens with a "# [The ]GitHub [API ]relay" line)
 fragment() {
     arity 2
-    awk -v name="$2" '/^[ \t]*# (The )?GitHub (API )?relay / {f = index($0, name) > 0} f' "$1"
+    local file="$1" name="$2"
+    awk -v name="$name" '/^[ \t]*# (The )?GitHub (API )?relay / {f = index($0, name) > 0} f' "$file"
 }
 
 # re_match RE PATH -- does PATH match RE? Models Caddy's Go regexps with grep -E; a leading
@@ -37,8 +42,8 @@ re_match() {
     esac
     printf '%s\n' "$path" | grep "$grep_flags" "$re"
 }
-assert_match()    { arity 3; if re_match "$1" "$2"; then ok "$3"; else bad "$3"; fi; }
-assert_no_match() { arity 3; if re_match "$1" "$2"; then bad "$3"; else ok "$3"; fi; }
+assert_match()    { arity 3; local re="$1" path="$2" desc="$3"; if re_match "$re" "$path"; then ok "$desc"; else bad "$desc"; fi; }
+assert_no_match() { arity 3; local re="$1" path="$2" desc="$3"; if re_match "$re" "$path"; then bad "$desc"; else ok "$desc"; fi; }
 
 header "github-relays-caddyfile"
 
@@ -168,9 +173,9 @@ search_deny_re="$(extract_block_re "$search_block" "not $query_directive")"
 assert_contains "$search_re" '(soundradix)' "only the owner/* owner is a search scope (owner/repo entries don't enable search)"
 
 # search_ok QUERY -- would the raw query string QUERY take the credentialed code search route?
-search_ok() { arity 1; re_match "$search_re" "$1" && ! re_match "$search_deny_re" "$1"; }
-assert_search()    { arity 2; if search_ok "$1"; then ok "$2"; else bad "$2"; fi; }
-assert_no_search() { arity 2; if search_ok "$1"; then bad "$2"; else ok "$2"; fi; }
+search_ok() { arity 1; local query="$1"; re_match "$search_re" "$query" && ! re_match "$search_deny_re" "$query"; }
+assert_search()    { arity 2; local query="$1" desc="$2"; if search_ok "$query"; then ok "$desc"; else bad "$desc"; fi; }
+assert_no_search() { arity 2; local query="$1" desc="$2"; if search_ok "$query"; then bad "$desc"; else ok "$desc"; fi; }
 
 assert_search    'page=1&per_page=30&q=MyFunc+user%3Asoundradix'                 "gh search code --owner, as gh sends it"
 assert_search    'q=MyFunc+user%3Asoundradix&per_page=30&page=2'                 "params in another order (pagination Links)"
@@ -260,8 +265,8 @@ storage_allowed() {
     local host="$1"
     printf '%s\n' "$exact_hosts" | grep -qFx "$host" || re_match "$blob_re" "$host"
 }
-assert_storage()    { arity 2; if storage_allowed "$1"; then ok "$2"; else bad "$2"; fi; }
-assert_no_storage() { arity 2; if storage_allowed "$1"; then bad "$2"; else ok "$2"; fi; }
+assert_storage()    { arity 2; local host="$1" desc="$2"; if storage_allowed "$host"; then ok "$desc"; else bad "$desc"; fi; }
+assert_no_storage() { arity 2; local host="$1" desc="$2"; if storage_allowed "$host"; then bad "$desc"; else ok "$desc"; fi; }
 
 assert_storage    'productionresultssa10.blob.core.windows.net'          "storage: Actions per-job logs/artifacts hosts allowed"
 assert_storage    'results-receiver.actions.githubusercontent.com'       "storage: Actions whole-run log archive host allowed"

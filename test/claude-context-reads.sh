@@ -26,8 +26,9 @@ claude_context_reads_profile() {
 
 build_profile() {
     arity 1
+    local desc="$1"
     profile="$(claude_context_reads_profile "$work")"
-    assert_zero "$?" "writing the profile exits zero ($1)"
+    assert_zero "$?" "writing the profile exits zero ($desc)"
 }
 
 # Captured exit codes below rely on errexit being off.

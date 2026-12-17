@@ -16,7 +16,7 @@ command -v git >/dev/null 2>&1 || { echo "error: git not on PATH" >&2; exit 1; }
 cleanup_sh="$repo/.internal/git-protect-cleanup.sh"
 
 # The cleanup script acts on its current directory, so run it from the target worktree.
-run_cleanup() { ( cd "$1" && "$cleanup_sh" ); }
+run_cleanup() { local dir="$1"; ( cd "$dir" && "$cleanup_sh" ); }
 
 TMPDIR="$(mktemp -d)"; export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT

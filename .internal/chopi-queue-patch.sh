@@ -31,7 +31,8 @@ that doesn't exist yet under a directory target is created by the patch.
 # its nearest existing ancestor, with the missing tail kept as written.
 resolve_file() {
     arity 1
-    local path="$1"
+    local file="$1"
+    local path="$file"
     case "$path" in
         /*) ;;
         *)  path="$(pwd -P)/$path" ;;
@@ -39,7 +40,7 @@ resolve_file() {
     local node="$path" tail=""
     while [ ! -e "$node" ]; do
         if [ -L "$node" ]; then
-            echo "chopi-queue-patch: cannot resolve '$1': '$node' is a broken symlink" >&2
+            echo "chopi-queue-patch: cannot resolve '$file': '$node' is a broken symlink" >&2
             return 1
         fi
         tail="${node##*/}${tail:+/}${tail}"
@@ -47,12 +48,12 @@ resolve_file() {
         [ -n "$node" ] || node=/
     done
     if has_dotdot_component "$tail"; then
-        echo "chopi-queue-patch: cannot resolve '$1': a '..' component past where the path exists" >&2
+        echo "chopi-queue-patch: cannot resolve '$file': a '..' component past where the path exists" >&2
         return 1
     fi
     local real
     real="$(realpath "$node" 2>/dev/null)" \
-        || { echo "chopi-queue-patch: cannot resolve '$1'" >&2; return 1; }
+        || { echo "chopi-queue-patch: cannot resolve '$file'" >&2; return 1; }
     [ -n "$tail" ] && real="${real%/}/$tail"
     printf '%s' "$real"
 }
@@ -87,8 +88,9 @@ find_covering_slot() {
 # A readable file name for the patch, derived from its subject
 patch_slug() {
     arity 1
+    local subject="$1"
     local slug
-    slug="$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs 'a-z0-9' '-')"
+    slug="$(printf '%s' "$subject" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs 'a-z0-9' '-')"
     slug="${slug#-}"
     slug="${slug:0:40}"; slug="${slug%-}"
     printf '%s' "${slug:-change}"

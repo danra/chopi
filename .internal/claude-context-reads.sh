@@ -22,10 +22,10 @@ _context_reads_dir="$(dirname "${BASH_SOURCE[0]}")"
 . "$_context_reads_dir/claude-common.sh"
 unset _context_reads_dir
 
-# Grant reading relative path rpath ($2) of context under ancestor dir PARENT ($1, "" for
-# the root), when something is actually there: full read on the literal path, and metadata
-# on every rpath component so any symlinked component (e.g. a shared .claude dir) can be
-# resolved (all PARENT path components are assumed already metadata-readable).
+# Grant reading relative path RPATH of context under ancestor dir PARENT ("" for the root),
+# when something is actually there: full read on the literal path, and metadata on every
+# RPATH component so any symlinked component (e.g. a shared .claude dir) can be resolved
+# (all PARENT path components are assumed already metadata-readable).
 #
 # Symlinks are NOT followed: their target stays unreadable until the user grants it.
 # Dangling ones are intentionally not granted (no additional `[-L $path]`); there's no

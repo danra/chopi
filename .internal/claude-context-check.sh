@@ -17,7 +17,7 @@ _context_check_dir="$(dirname "${BASH_SOURCE[0]}")"
 . "$_context_check_dir/claude-common.sh"
 unset _context_check_dir
 
-# Record path $1 in the walk-wide _seen set and succeed; fail when it was already recorded.
+# Record PATH in the walk-wide _seen set and succeed; fail when it was already recorded.
 try_record_first_visit() {
     arity 1
     local path="$1"
@@ -25,7 +25,7 @@ try_record_first_visit() {
     _seen="$_seen$path$NL"
 }
 
-# Print each @-import declared in file $1, one per line.
+# Print each @-import declared in FILE, one per line.
 # Paths resolve against the importing file's own directory and '~' expands to $HOME, but they
 # are NOT canonicalized to resolve symbolic links or filtered for existence -- that is the
 # caller's concern.
@@ -69,7 +69,7 @@ probe_read() {
     return "$PROBE_READ_SKIP" # any other error
 }
 
-# Follow every @-import declared in readable file $1, printing a message line for each one
+# Follow every @-import declared in readable FILE, printing a message line for each one
 # the sandbox denies reading.
 check_claude_md_imports() {
     arity 1
@@ -96,7 +96,7 @@ check_claude_md_imports() {
     return 0
 }
 
-# Print the first visible symlink node of path $1 and its single-hop target (joined onto
+# Print the first visible symlink node of ABSPATH and its single-hop target (joined onto
 # the node's directory when relative) on two lines, failing when no link node is visible.
 # readlink doubles as the link probe, so a link is never found without its target in hand
 # (the node's lstat and readlink fall under the same metadata grant).
@@ -123,8 +123,8 @@ first_visible_link() {
     return 1
 }
 
-# Print the message line for denied context path $1, whose first symlink node $2 has
-# target $3: lead with the actual unreadable path -- the one the user must grant -- and
+# Print the message line for denied CONTEXT_PATH, whose first symlink node LINK has
+# target TARGET: lead with the actual unreadable path -- the one the user must grant -- and
 # name the link it came from. Resolving PAST the first substitution needs metadata the
 # sandbox denies, so any further links in the printed path stay as written.
 denied_symlink_line() {
@@ -138,8 +138,8 @@ denied_symlink_line() {
     fi
 }
 
-# Follow the @-imports of the context file at relative path rpath ($2) under dir PARENT
-# ($1, "" for the root) when it is readable.
+# Follow the @-imports of the context file at relative path RPATH under dir PARENT ("" for
+# the root) when it is readable.
 #
 # When reading it is denied through a symlink, it is listed for refusal at its link-side
 # path: resolving the link and granting its target's read is the user's to do. A denial
@@ -190,8 +190,8 @@ check_claude_context_file() {
     fi
 }
 
-# Print a message line for every path the sandbox denies reading across run_dir $1's
-# Claude context files: their symlink targets and CLAUDE.md @-imports.
+# Print a message line for every path the sandbox denies reading across RUN_DIR's Claude
+# context files: their symlink targets and CLAUDE.md @-imports.
 unreadable_claude_context_paths() {
     arity 1
     local run_dir="$1"
@@ -209,7 +209,7 @@ unreadable_claude_context_paths() {
     return 0
 }
 
-# Refuse when the sandbox denies reading any symlink target or @-import of run_dir $1's Claude
+# Refuse when the sandbox denies reading any symlink target or @-import of RUN_DIR's Claude
 # context files, listing them so they are not quietly ignored on one hand, and so the user is
 # aware of the read holes he would be adding on the other hand.
 refuse_unreadable_claude_context() {

@@ -13,14 +13,16 @@ CHOPI_CODEX_PROMPT_PREFACE='Chopi enforces the outer filesystem and network sand
 
 is_codex_command() {
     arity 1
-    [ "${1##*/}" = codex ]
+    local cmd="$1"
+    [ "${cmd##*/}" = codex ]
 }
 
 # Print the developer instructions Codex gets in a session whose safe write targets are TARGETS
 codex_developer_instructions() {
     arity 1
+    local targets="$1"
     local context
-    context="$(chopi_prompt_document "$1")" || return 1
+    context="$(chopi_prompt_document "$targets")" || return 1
     printf '%s\n\n%s' "$CHOPI_CODEX_PROMPT_PREFACE" "$context"
 }
 

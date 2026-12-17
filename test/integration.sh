@@ -43,7 +43,7 @@ OTHER_DENIED_HOST="www.wikipedia.org"  # never allowed -> stays refused across t
 # ---------------------------------------------------------------------------
 # Skip guard -- print why and exit 0 (never fail) when prerequisites are absent.
 # ---------------------------------------------------------------------------
-skip() { arity 1; echo "SKIP: $1"; exit 0; }
+skip() { arity 1; local reason="$1"; echo "SKIP: $reason"; exit 0; }
 
 [ "$(uname -s)" = "Darwin" ] || skip "not macOS (the sandbox needs Seatbelt/safehouse)"
 for t in safehouse jq alerter nc caddy git gh; do
@@ -211,12 +211,12 @@ chopi_in() {
     local dir="$1" conf="$2"; shift 2
     ( cd "$dir" && "$repo/bin/chopi" --config "$conf" -- "$@" )
 }
-chopi_claude_in() { chopi_in "$1" "$2" "$claude_shim" "${@:3}"; }
+chopi_claude_in() { local dir="$1" conf="$2"; shift 2; chopi_in "$dir" "$conf" "$claude_shim" "$@"; }
 chopi_claude() { chopi_claude_in "$ws" "$cfg" "$@"; }
-chopi_codex_in() { chopi_in "$1" "$2" "$codex_shim" "${@:3}"; }
+chopi_codex_in() { local dir="$1" conf="$2"; shift 2; chopi_in "$dir" "$conf" "$codex_shim" "$@"; }
 chopi_codex() { chopi_codex_in "$ws" "$cfg" "$@"; }
 # The developer instructions in the Codex shim's argv OUT, decoded from their TOML string.
-codex_instructions() { printf '%s\n' "$1" | sed -n 's/^developer_instructions=//p' | jq -r .; }
+codex_instructions() { local out="$1"; printf '%s\n' "$out" | sed -n 's/^developer_instructions=//p' | jq -r .; }
 # chopi_cfg CONF CMD... -- run from the workspace under another config
 chopi_cfg() { chopi_in "$ws" "$@"; }
 
@@ -1003,15 +1003,17 @@ reload_step=0
 # mid-connection on a flaky network path (curl then reports 000, indistinguishable from a deny).
 session_probe() {
     arity 2
-    printf '%s' "$1" > "$steps/$((reload_step + 1)).what"
-    run_step host "$2"
+    local what="$1" host="$2"
+    printf '%s' "$what" > "$steps/$((reload_step + 1)).what"
+    run_step host "$host"
 }
 
 # session_ls_remote URL -- have the session git ls-remote URL, setting code to its output, as
 # session_probe does.
 session_ls_remote() {
     arity 1
-    run_step git "$1"
+    local url="$1"
+    run_step git "$url"
 }
 
 # run_step KIND CONTENT -- have the session run the next step, of KIND, on CONTENT, setting code to
@@ -1019,9 +1021,10 @@ session_ls_remote() {
 # redirection would have it exist, empty, before it is written.
 run_step() {
     arity 2
+    local kind="$1" content="$2"
     reload_step=$((reload_step + 1))
-    local file="$steps/$reload_step.$1"
-    printf '%s' "$2" > "$file.part" && mv "$file.part" "$file"
+    local file="$steps/$reload_step.$kind"
+    printf '%s' "$content" > "$file.part" && mv "$file.part" "$file"
     await_step
 }
 
@@ -1042,11 +1045,12 @@ await_step() {
 #
 # usage: reload_banner ok|failed WHAT NAME FILE
 reload_banner() {
-    local group name="$3"
-    group="$(reload_banner_group "$4" "$network" "$ws_network" "$token_key")"
-    case "$1" in
-        ok)     echo "$2 reloaded --message Your edit to $name took effect --group $group --timeout $NOTIFY_CONFIRM_SECS" ;;
-        failed) echo "$2 reload failed --message Your edit to $name did NOT take effect --group $group --timeout $NOTIFY_ALERT_SECS" ;;
+    local status="$1" what="$2" name="$3" file="$4"
+    local group
+    group="$(reload_banner_group "$file" "$network" "$ws_network" "$token_key")"
+    case "$status" in
+        ok)     echo "$what reloaded --message Your edit to $name took effect --group $group --timeout $NOTIFY_CONFIRM_SECS" ;;
+        failed) echo "$what reload failed --message Your edit to $name did NOT take effect --group $group --timeout $NOTIFY_ALERT_SECS" ;;
     esac
 }
 
@@ -1126,11 +1130,12 @@ assert_not_contains "$code" "200"                  "the restored config refuses 
 # relay_fetch WHAT -- assert the session fetches a public repo through the git relay.
 relay_fetch() {
     arity 1
+    local what="$1"
     if [ -n "${relay_repo:-}" ]; then
         session_ls_remote https://github.com/octocat/Hello-World
-        assert_contains "$code" "refs/heads/master" "$1"
+        assert_contains "$code" "refs/heads/master" "$what"
     else
-        echo "  SKIP $1 (no host connectivity to github.com)"
+        echo "  SKIP $what (no host connectivity to github.com)"
     fi
 }
 

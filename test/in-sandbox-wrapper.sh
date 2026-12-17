@@ -213,8 +213,9 @@ cp "$WRAP" "$gate_dir/lib/wrapper.sh"
 cat >> "$gate_dir/lib/claude-context-check.sh" <<'EOF'
 probe_read() {
     arity 1
-    [ "$1" = "${CHOPI_TEST_DENY-}" ] && return "$PROBE_READ_DENIED"
-    [ -f "$1" ] && return "$PROBE_READ_OK"
+    local path="$1"
+    [ "$path" = "${CHOPI_TEST_DENY-}" ] && return "$PROBE_READ_DENIED"
+    [ -f "$path" ] && return "$PROBE_READ_OK"
     return "$PROBE_READ_SKIP"
 }
 EOF

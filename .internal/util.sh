@@ -98,7 +98,8 @@ CHOPI_IN_SANDBOX_LIBS=(git-layout.sh util.sh claude-common.sh claude-context-che
 # usage: profile_prefix NAME
 profile_prefix() {
     arity 1
-    printf 'chopi-%s.' "$1"
+    local name="$1"
+    printf 'chopi-%s.' "$name"
 }
 
 # Print a new temp file, named by profile_prefix NAME and resolved by realpath (a writer may name
@@ -122,8 +123,9 @@ new_profile() {
 # per line. macOS's bash 3.2 lacks it; defined unconditionally so newer bashes run the same code.
 # Only the -t form is supported, and NAME must be a plain identifier (it is eval'd).
 readarray() {
-    local _ra_name="${2-}" _ra_line _ra_lines=()
-    if [ "$#" -ne 2 ] || [ "$1" != -t ] || [[ ! "$_ra_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+    local _ra_flag="${1-}" _ra_name="${2-}"
+    local _ra_line _ra_lines=()
+    if [ "$#" -ne 2 ] || [ "$_ra_flag" != -t ] || [[ ! "$_ra_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
         printf 'BUG: this readarray polyfill supports exactly: readarray -t NAME\n' >&2
         exit 2
     fi
@@ -137,10 +139,10 @@ readarray() {
 # usage: trim_into NAME STRING
 trim_into() {
     arity 2
-    local _ti_s="$2"
-    _ti_s="${_ti_s#"${_ti_s%%[![:space:]]*}"}"    # ltrim
-    _ti_s="${_ti_s%"${_ti_s##*[![:space:]]}"}"    # rtrim
-    printf -v "$1" '%s' "$_ti_s"
+    local _ti_name="$1" _ti_string="$2"
+    _ti_string="${_ti_string#"${_ti_string%%[![:space:]]*}"}"    # ltrim
+    _ti_string="${_ti_string%"${_ti_string##*[![:space:]]}"}"    # rtrim
+    printf -v "$_ti_name" '%s' "$_ti_string"
 }
 
 # Print TEXT with every occurrence of each SLOT replaced by the VALUE following it. Callers
@@ -197,11 +199,12 @@ file_line_number() {
 # usage: check_sandbox_config_readable PROG CONFIG CONFIG_GIVEN
 check_sandbox_config_readable() {
     arity 3
-    [ -r "$2" ] && return 0
-    if [ -n "$3" ]; then
-        echo "$1: cannot read sandbox config '$2'" >&2
+    local prog="$1" config="$2" config_given="$3"
+    [ -r "$config" ] && return 0
+    if [ -n "$config_given" ]; then
+        echo "$prog: cannot read sandbox config '$config'" >&2
     else
-        echo "$1: cannot read $2; re-run install.sh" >&2
+        echo "$prog: cannot read $config; re-run install.sh" >&2
     fi
     return 1
 }
@@ -209,10 +212,11 @@ check_sandbox_config_readable() {
 # Does FILE have the exact LINE, modulo trimming whitespace around it
 file_has_line() {
     arity 2
-    file_line_number "$1" "$2" >/dev/null
+    local file="$1" line="$2"
+    file_line_number "$file" "$line" >/dev/null
 }
 
-# Is ITEM ($1) exactly one of the arguments after it?
+# Is ITEM exactly one of the arguments after it?
 # The list is passed as separate arguments, so items may contain any byte, newlines included.
 is_item_in_list() {
     local item="$1"; shift
@@ -285,9 +289,9 @@ pin_ancestries() {
     ancestry_rules 'deny file-write*' "$@"
 }
 
-# Print dir $1's path relative to dir $2 -- nothing when they are the same directory -- failing
-# when $1 is not within $2. Both are absolute and normalized (no trailing slash except the
-# root "/").
+# Print dir INNER's path relative to dir OUTER -- nothing when they are the same directory --
+# failing when INNER is not within OUTER. Both are absolute and normalized (no trailing slash
+# except the root "/").
 relative_path_within() {
     arity 2
     local inner="$1" outer="$2"
@@ -303,40 +307,45 @@ relative_path_within() {
     esac
 }
 
-# Is directory $1 the same as, or nested inside, directory $2? Both are absolute and
+# Is directory INNER the same as, or nested inside, directory OUTER? Both are absolute and
 # normalized (no trailing slash except the root "/").
 is_path_within() {
     arity 2
-    relative_path_within "$1" "$2" >/dev/null
+    local inner="$1" outer="$2"
+    relative_path_within "$inner" "$outer" >/dev/null
 }
 
 overlapping_dirs() {
     arity 2
-    is_path_within "$1" "$2" || is_path_within "$2" "$1"
+    local dir_a="$1" dir_b="$2"
+    is_path_within "$dir_a" "$dir_b" || is_path_within "$dir_b" "$dir_a"
 }
 
-# Canonicalize path $1, keeping it as-is when realpath fails (a dangling path, or -- in the
+# Canonicalize PATH, keeping it as-is when realpath fails (a dangling path, or -- in the
 # sandbox -- a component whose metadata the sandbox blinds).
 realpath_or_self() {
     arity 1
-    realpath "$1" 2>/dev/null || printf '%s\n' "$1"
+    local path="$1"
+    realpath "$path" 2>/dev/null || printf '%s\n' "$path"
 }
 
-# Does path $1 reach chopi's own directory, in either direction? Its own function so the invariant
+# Does PATH reach chopi's own directory, in either direction? Its own function so the invariant
 # has a name: a command must not reach the policy confining it, whether by a path inside chopi's
 # directory or one that holds it.
 overlaps_chopi_dir() {
     arity 1
+    local path="$1"
     local real
-    real="$(realpath_or_self "$1")"
+    real="$(realpath_or_self "$path")"
     overlapping_dirs "$real" "$CHOPI_DIR"
 }
 
-# Does path $1 reach the proxy's run dir, in either direction? The ports in it aim each session's
+# Does PATH reach the proxy's run dir, in either direction? The ports in it aim each session's
 # network holes and HTTP_PROXY, so nothing a session can write may reach it.
 overlaps_proxy_run_dir() {
     arity 1
-    overlapping_dirs "$(realpath_or_self "$1")" "$(realpath_or_self "$PROXY_RUN_DIR")"
+    local path="$1"
+    overlapping_dirs "$(realpath_or_self "$path")" "$(realpath_or_self "$PROXY_RUN_DIR")"
 }
 
 # Does PATH reach any proxy config (proxy_config_paths), in either direction? Setting VAR to the
@@ -346,16 +355,17 @@ overlaps_proxy_run_dir() {
 # usage: overlaps_proxy_config VAR PATH
 overlaps_proxy_config() {
     arity 2
+    local _opc_var="$1" _opc_path="$2"
     local _opc_real _opc_config _opc_paths
     proxy_config_paths _opc_paths || return 1
-    resolved_path _opc_real "$2" || return 1
+    resolved_path _opc_real "$_opc_path" || return 1
     for _opc_config in "${_opc_paths[@]}"; do
         if overlapping_dirs "$_opc_real" "$_opc_config"; then
-            printf -v "$1" '%s' "$_opc_config"
+            printf -v "$_opc_var" '%s' "$_opc_config"
             return 0
         fi
     done
-    printf -v "$1" '%s' ''
+    printf -v "$_opc_var" '%s' ''
 }
 
 # Print the GitHub token the environment sets, as it is: GH_TOKEN, then GITHUB_TOKEN. A SET variable
@@ -405,7 +415,8 @@ gh_bearer_auth_header() {
 # The git config pairs (key=value lines) routing github git to the git relay on PORT.
 github_relay_git_config() {
     arity 1
-    local relay="http://127.0.0.1:$1"
+    local port="$1"
+    local relay="http://127.0.0.1:$port"
     printf '%s\n' \
         "url.$relay/.insteadOf=https://github.com/" \
         "url.$relay/.insteadOf=git@github.com:" \
@@ -482,13 +493,14 @@ write_in_sandbox_wrapper_profile() {
 # usage: write_proxy_run_dir_profile FILE RUN_DIR
 write_proxy_run_dir_profile() {
     arity 2
-    local file="$1" run_dir
-    run_dir="$(realpath "$2")" \
-        || { echo "chopi: cannot resolve the proxy's run directory '$2'" >&2; return 1; }
+    local file="$1" run_dir="$2"
+    local real_run_dir
+    real_run_dir="$(realpath "$run_dir")" \
+        || { echo "chopi: cannot resolve the proxy's run directory '$run_dir'" >&2; return 1; }
     {
         echo ";; chopi: the proxy's run dir, whose ports aim the network holes, stays out of reach."
-        rule 'deny file-read* file-write*' subpath "$run_dir"
-        pin_ancestries / "$(dirname "$run_dir")"
+        rule 'deny file-read* file-write*' subpath "$real_run_dir"
+        pin_ancestries / "$(dirname "$real_run_dir")"
     } >"$file"
 }
 
@@ -515,9 +527,10 @@ reject_newline_path() {
 # usage: disk_name VAR DIR NAME
 disk_name() {
     arity 3
-    local _dn_dir="$2" _dn_name="$3" _dn_pattern _dn_entry _dn_matches=()
+    local _dn_var="$1" _dn_dir="$2" _dn_name="$3"
+    local _dn_pattern _dn_entry _dn_matches=()
     if [ ! -e "$_dn_dir/$_dn_name" ] && [ ! -L "$_dn_dir/$_dn_name" ]; then
-        printf -v "$1" '%s' "$_dn_name"
+        printf -v "$_dn_var" '%s' "$_dn_name"
         return 0
     fi
     # The name as a pattern matching only itself, in any case: its pattern characters escaped,
@@ -538,7 +551,7 @@ disk_name() {
     # Its stderr dropped: it complains of unreadable dirs it walks past, and a miss is told below.
     done < <(find "${_dn_dir:-/}" -mindepth 1 -maxdepth 1 -iname "$_dn_pattern" -print0 2>/dev/null)
     case "${#_dn_matches[@]}" in
-        1)  printf -v "$1" '%s' "${_dn_matches[0]}" ;;
+        1)  printf -v "$_dn_var" '%s' "${_dn_matches[0]}" ;;
         0)  printf 'chopi: cannot tell how %q is spelled on disk\n' "$_dn_dir/$_dn_name" >&2
             return 1 ;;
         *)  printf 'chopi: %q names more than one entry, only in other cases\n' "$_dn_dir/$_dn_name" >&2
@@ -546,15 +559,16 @@ disk_name() {
     esac
 }
 
-# Print what decides which file path $1 names, one per line: every symlink met resolving it, each
+# Print what decides which file PATH names, one per line: every symlink met resolving it, each
 # where it really is -- in a dir with no symlink on its way -- then the real path it resolves to;
 # each in its case on disk (disk_name).
-# Repointing any of those links would have $1 name another file. Past a missing node, the rest is
-# appended unresolved. A symlink loop ends the walk, its links printed: $1 names no file then.
-# Fails on a newline in $1 or in any link's target, which the output could not hold.
+# Repointing any of those links would have PATH name another file. Past a missing node, the rest is
+# appended unresolved. A symlink loop ends the walk, its links printed: PATH names no file then.
+# Fails on a newline in PATH or in any link's target, which the output could not hold.
 resolution_paths() {
     arity 1
-    local todo="$1" cur="" node target hops=0
+    local path="$1"
+    local todo="$path" cur="" node target hops=0
     case "$todo" in
         /*) ;;
         *)  todo="$PWD/$todo" ;;
@@ -590,12 +604,13 @@ resolution_paths() {
     printf '%s\n' "${cur:-/}"
 }
 
-# Print the id of canonical path $1, to name a dir for it: 16 hex digits of its digest.
+# Print the id of canonical path PATH, to name a dir for it: 16 hex digits of its digest.
 path_id() {
     arity 1
+    local path="$1"
     local digest
-    digest="$(printf '%s' "$1" | shasum)" \
-        || { echo "chopi: cannot digest the path '$1'" >&2; return 1; }
+    digest="$(printf '%s' "$path" | shasum)" \
+        || { echo "chopi: cannot digest the path '$path'" >&2; return 1; }
     printf '%s' "${digest:0:16}"
 }
 
@@ -611,10 +626,11 @@ path_id() {
 # usage: workspace_config_dir DIR
 workspace_config_dir() {
     arity 1
+    local dir="$1"
     local common id name
-    if ! common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
+    if ! common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
         || ! common="$(realpath "$common")"; then
-        echo "chopi: cannot find the git repo of '$1'" >&2
+        echo "chopi: cannot find the git repo of '$dir'" >&2
         return 1
     fi
     id="$(path_id "$common")" || return 1
@@ -628,18 +644,20 @@ workspace_config_dir() {
 # usage: missing_note PATH
 missing_note() {
     arity 1
-    [ -e "$1" ] || printf ' (not created yet)'
+    local path="$1"
+    [ -e "$path" ] || printf ' (not created yet)'
 }
 
-# Set VAR to where path $1 resolves: the last line of its resolution_paths. That is its real path
+# Set VAR to where PATH resolves: the last line of its resolution_paths. That is its real path
 # when it exists; past a missing node, the rest is appended unresolved.
 #
 # usage: resolved_path VAR PATH
 resolved_path() {
     arity 2
+    local _rp_var="$1" _rp_path="$2"
     local _rp_paths
-    _rp_paths="$(resolution_paths "$2")" || return 1
-    printf -v "$1" '%s' "${_rp_paths##*$'\n'}"
+    _rp_paths="$(resolution_paths "$_rp_path")" || return 1
+    printf -v "$_rp_var" '%s' "${_rp_paths##*$'\n'}"
 }
 
 # Set array VAR to the config files running sessions' proxies read, as listed in their dirs
@@ -651,6 +669,7 @@ resolved_path() {
 # usage: running_session_configs VAR
 running_session_configs() {
     arity 1
+    local _rsc_var="$1"
     local _rsc_dir _rsc_listing _rsc_listed _rsc_all=()
     if [ -e "$PROXY_RUN_DIR" ] && ! { [ -r "$PROXY_RUN_DIR" ] && [ -x "$PROXY_RUN_DIR" ]; }; then
         echo "error: could not list the running sessions in '$PROXY_RUN_DIR'," >&2
@@ -674,7 +693,7 @@ running_session_configs() {
     done < <(find "$PROXY_RUN_DIR" -mindepth 1 -maxdepth 1 -name "$PROXY_SESSION_DIR_PREFIX.*" \
         -print0 2>/dev/null)
     # Listed one per line, the files hold no newline.
-    readarray -t "$1" < <(printf '%s\n' "${_rsc_all[@]+"${_rsc_all[@]}"}" \
+    readarray -t "$_rsc_var" < <(printf '%s\n' "${_rsc_all[@]+"${_rsc_all[@]}"}" \
         | awk 'length && !seen[$0]++')
 }
 
@@ -705,13 +724,14 @@ proxy_config_files() {
 # usage: proxy_config_paths VAR
 proxy_config_paths() {
     arity 1
+    local _pcp_var="$1"
     local _pcp_path _pcp_files _pcp_all
     proxy_config_files _pcp_files || return 1
     _pcp_all="$(for _pcp_path in "$PROXY_CONFIG_DIR" "${_pcp_files[@]}"; do
         resolution_paths "$_pcp_path" || exit 1
     done)" || return 1
     # resolution_paths refuses newlines, so its lines split back into paths.
-    readarray -t "$1" < <(awk '!seen[$0]++' <<<"$_pcp_all")
+    readarray -t "$_pcp_var" < <(awk '!seen[$0]++' <<<"$_pcp_all")
 }
 
 # Write the Seatbelt profile denying the sandboxed command any change to the proxy's config to FILE
@@ -747,14 +767,15 @@ write_proxy_config_profile() {
 # usage: write_proxy_network_profile FILE PORT RELAY_PORT SOCK
 write_proxy_network_profile() {
     arity 4
-    local file="$1" port="$2" relay_port="$3" sock
-    sock="$(realpath "$4")" \
-        || { echo "chopi: cannot resolve the GitHub API relay socket path '$4'" >&2; return 1; }
+    local file="$1" port="$2" relay_port="$3" sock="$4"
+    local real_sock
+    real_sock="$(realpath "$sock")" \
+        || { echo "chopi: cannot resolve the GitHub API relay socket path '$sock'" >&2; return 1; }
     {
         echo ";; chopi: re-open the proxy's endpoints (network.sb denies the rest)."
         rule 'allow network-outbound' 'remote ip' "localhost:$port"
         rule 'allow network-outbound' 'remote ip' "localhost:$relay_port"
-        rule 'allow network-outbound' literal "$sock"
+        rule 'allow network-outbound' literal "$real_sock"
     } >"$file"
 }
 
@@ -796,7 +817,8 @@ gh_token_source() {
 # /usr/bin/git stub finding no developer tools it can read), with git's output on stderr.
 is_github_relay_reroute_effective() {
     arity 1
-    local relay="http://127.0.0.1:$1"
+    local port="$1"
+    local relay="http://127.0.0.1:$port"
     local src resolved
     for src in "https://github.com/o/r" "git@github.com:o/r" "ssh://git@github.com/o/r"; do
         resolved="$(git ls-remote --get-url "$src")" || return 2
@@ -824,7 +846,7 @@ run_chopi_smokescreen() {
         --relay-config "$render" -- --config-file "$CHOPI_DIR/.internal/smokescreen-config.yaml"
 }
 
-# Make dir $1, in an existing parent, a directory only we can reach: created so if missing, else
+# Make DIR, in an existing parent, a directory only we can reach: created so if missing, else
 # made so, once it is sure to be our own directory, not a link or another user's, as one planted in
 # a shared parent such as /tmp could be.
 make_private_dir() {
@@ -996,10 +1018,11 @@ legacy_network_files_movable() {
 # usage: is_network_template FILE
 is_network_template() {
     arity 1
+    local file="$1"
     local blob
-    [ -f "$1" ] || return 1
-    cmp -s "$1" "$CHOPI_DIR/$NETWORK_TEMPLATE" && return 0
-    blob="$(git -C "$CHOPI_DIR" hash-object -- "$1" 2>/dev/null)" || return 1
+    [ -f "$file" ] || return 1
+    cmp -s "$file" "$CHOPI_DIR/$NETWORK_TEMPLATE" && return 0
+    blob="$(git -C "$CHOPI_DIR" hash-object -- "$file" 2>/dev/null)" || return 1
     [ -n "$(git -C "$CHOPI_DIR" log -1 --format=%H --find-object="$blob" \
         -- "$NETWORK_TEMPLATE" 2>/dev/null)" ]
 }
@@ -1010,11 +1033,12 @@ is_network_template() {
 # usage: existing_legacy_network_files NAME DIR
 existing_legacy_network_files() {
     arity 2
-    local _elnf_name _elnf_found=()
-    for _elnf_name in "${LEGACY_NETWORK_FILES[@]}"; do
-        [ -e "$2/$_elnf_name" ] && _elnf_found+=("$2/$_elnf_name")
+    local _elnf_name="$1" _elnf_dir="$2"
+    local _elnf_file _elnf_found=()
+    for _elnf_file in "${LEGACY_NETWORK_FILES[@]}"; do
+        [ -e "$_elnf_dir/$_elnf_file" ] && _elnf_found+=("$_elnf_dir/$_elnf_file")
     done
-    eval "$1=(\${_elnf_found[@]+\"\${_elnf_found[@]}\"})"
+    eval "$_elnf_name=(\${_elnf_found[@]+\"\${_elnf_found[@]}\"})"
 }
 
 # Fail if the config dir DIR, chopi's own or a repo's own, holds the files the network config
@@ -1024,11 +1048,12 @@ existing_legacy_network_files() {
 # usage: refuse_legacy_network_files DIR
 refuse_legacy_network_files() {
     arity 1
+    local dir="$1"
     local legacy
-    existing_legacy_network_files legacy "$1"
+    existing_legacy_network_files legacy "$dir"
     [ "${#legacy[@]}" -eq 0 ] && return 0
     echo "chopi: found files the network config replaced." >&2
-    legacy_network_advice "$1/$DEFAULT_NETWORK_CONFIG" "Then remove them:"
+    legacy_network_advice "$dir/$DEFAULT_NETWORK_CONFIG" "Then remove them:"
     printf '  %s\n' "${legacy[@]}" >&2
     return 1
 }
@@ -1039,11 +1064,12 @@ refuse_legacy_network_files() {
 # usage: legacy_network_advice DEST THEN
 legacy_network_advice() {
     arity 2
+    local dest="$1" then="$2"
     echo "The proxy rules and the GitHub allowlist are now one file, the network config." >&2
     echo "Move what they hold into the network config:" >&2
-    echo "  $1" >&2
+    echo "  $dest" >&2
     echo "following the template $CHOPI_DIR/$NETWORK_TEMPLATE." >&2
     echo "The proxy rules' default allowed_domains and global_deny_list go in unchanged, at the" >&2
     echo "top level. Each line of the GitHub allowlist becomes an entry of github_allowlist." >&2
-    echo "$2" >&2
+    echo "$then" >&2
 }

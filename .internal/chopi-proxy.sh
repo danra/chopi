@@ -125,8 +125,9 @@ format_smokescreen_log() {
 
 report_formatter_failure() {
     arity 1
-    [ "$1" -eq 0 ] && return
-    echo "[$SCRIPT_NAME] BUG: the log formatter failed (status $1); the proxy keeps serving," \
+    local status="$1"
+    [ "$status" -eq 0 ] && return
+    echo "[$SCRIPT_NAME] BUG: the log formatter failed (status $status); the proxy keeps serving," \
          "but logs nothing more, and notifies of no more denials"
 }
 
@@ -139,8 +140,8 @@ report_formatter_failure() {
 # usage: notify_deny KIND HOST
 notify_deny() {
     arity 2
-    local host="${2//$'\n'/ }"
-    [ "$1" != address ] || host="$host (resolved to a refused address)"
+    local kind="$1" host="${2//$'\n'/ }"
+    [ "$kind" != address ] || host="$host (resolved to a refused address)"
     to_deny_banners "deny $host"
 }
 
@@ -150,7 +151,8 @@ notify_deny() {
 # usage: to_deny_banners LINE
 to_deny_banners() {
     arity 1
-    ( printf '%s\n' "$1" >&5 ) || :
+    local line="$1"
+    ( printf '%s\n' "$line" >&5 ) || :
 }
 
 # Seconds a denial banner stays up before another may replace it, so that it can be read.
@@ -193,8 +195,9 @@ deny_banners() {
 # usage: take_deny_line LINE
 take_deny_line() {
     arity 1
-    if [ "$1" = reload ]; then seen=() due=(); return; fi
-    local host="${1#deny }"
+    local line="$1"
+    if [ "$line" = reload ]; then seen=() due=(); return; fi
+    local host="${line#deny }"
     if is_item_in_list "$host" "${seen[@]+"${seen[@]}"}"; then return; fi
     seen+=("$host") due+=("$host")
 }
@@ -218,16 +221,17 @@ take_deny_line() {
 # usage: notify_reload ok|failed LINE
 notify_reload() {
     arity 2
+    local status="$1" line="$2"
     local group="$NETWORK_GROUP" what name added
     # A jq of its own, not a filter file: one edited as the proxy runs can't swallow the banner.
     { IFS= read -r what && IFS= read -r name && IFS= read -r added; } \
-        < <(printf '%s\n' "$2" | jq -r '(.what // "network config"), (.name // "the network config"),
+        < <(printf '%s\n' "$line" | jq -r '(.what // "network config"), (.name // "the network config"),
                                         (.added == true)' 2>/dev/null) \
         || { what='network config' name='the network config' added=false; }
     [ "$added" = true ] && group="$ADD_NETWORK_GROUP"
     # Ahead of the banner, so deny_banners drops what it holds first.
-    [ "$1" != ok ] || to_deny_banners reload
-    case "$1" in
+    [ "$status" != ok ] || to_deny_banners reload
+    case "$status" in
         failed) notify "$group" "$LOG" "$what reload failed" \
                     "Your edit to $name did NOT take effect" "$NOTIFY_ALERT_SECS" ;;
         ok)     notify "$group" "$LOG" "$what reloaded" \

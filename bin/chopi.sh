@@ -52,13 +52,14 @@ chopi_teardown() {
     rm -rf "$CHOPI_TMPDIR"
 }
 
-# On a signal, tear down then re-raise it under the default handler so chopi exits with the
+# On SIGNAL, tear down then re-raise it under the default handler so chopi exits with the
 # conventional signal status. The EXIT trap fires too, but chopi_teardown runs only once.
 # shellcheck disable=SC2329  # invoked via the signal traps below
 chopi_on_signal() {
+    local signal="$1"
     chopi_teardown
-    trap - "$1"
-    kill -"$1" "$$"
+    trap - "$signal"
+    kill -"$signal" "$$"
 }
 
 trap chopi_teardown EXIT
@@ -72,7 +73,8 @@ trap 'chopi_on_signal HUP'  HUP
 # usage: local ws_config_dir ws_sandbox ws_network; set_workspace_config_paths DIR
 set_workspace_config_paths() {
     arity 1
-    ws_config_dir="$(resolve_workspace_config_dir "$1")" || return 1
+    local dir="$1"
+    ws_config_dir="$(resolve_workspace_config_dir "$dir")" || return 1
     ws_sandbox="$ws_config_dir/$WORKSPACE_SANDBOX_CONFIG"
     ws_network="$ws_config_dir/$DEFAULT_NETWORK_CONFIG"
 }
@@ -84,10 +86,11 @@ set_workspace_config_paths() {
 # usage: print_config_paths DIR CONFIG
 print_config_paths() {
     arity 2
+    local dir="$1" config="$2"
     local ws_config_dir ws_sandbox ws_network
-    set_workspace_config_paths "$1" || return 1
+    set_workspace_config_paths "$dir" || return 1
     echo "For every project:"
-    echo "  sandbox:  $(realpath "$2")"
+    echo "  sandbox:  $(realpath "$config")"
     echo "  network:  $CHOPI_NETWORK_CONFIG"
     echo "For this repo alone, adding to those:"
     echo "  sandbox:  $ws_sandbox$(missing_note "$ws_sandbox")"

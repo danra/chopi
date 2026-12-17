@@ -22,7 +22,8 @@ header "test/write-targets.sh -- unit tests for the patch queue's config and gra
 # touch the developer's real ~/.chopi. The lib under test is sourced after, for the same reason.
 # use_home re-sources it so the HOME-derived roots follow a HOME switched mid-suite.
 use_home() {
-    HOME="$1"
+    local home_dir="$1"
+    HOME="$home_dir"
     . "$repo/.internal/write-targets.sh"
 }
 export HOME
@@ -213,16 +214,18 @@ assert_has_line "$config_paths" "$real_tmp/real-config/allowlist" "  -> hiding n
 rm "$closed_dir/$PROXY_CONFIGS_FILE_NAME"
 session_config_paths; st=$?
 assert_zero "$st" "  -> as is one yet to list its files"
-# With PATH's mode 000, the listing fails, naming what it couldn't read; then PATH gets MODE back.
+# With CLOSED_PATH's mode 000, the listing fails, naming what it couldn't read; then CLOSED_PATH
+# gets MODE back.
 #
-# usage: fails_unreadable PATH MODE DESCRIPTION EXPECTED_ERROR
+# usage: fails_unreadable CLOSED_PATH MODE DESCRIPTION EXPECTED_ERROR
 fails_unreadable() {
+    local closed_path="$1" mode="$2" description="$3" expected_error="$4"
     local out st
-    chmod 000 "$1"
+    chmod 000 "$closed_path"
     out="$(session_config_paths 2>&1)"; st=$?
-    chmod "$2" "$1"
-    assert_nonzero "$st" "$3"
-    assert_contains "$out" "$4" "     naming it"
+    chmod "$mode" "$closed_path"
+    assert_nonzero "$st" "$description"
+    assert_contains "$out" "$expected_error" "     naming it"
 }
 # One that can't be read may name a file in use, so it fails the listing rather than leave it out.
 if [ "$EUID" -ne 0 ]; then
@@ -320,12 +323,13 @@ echo "create_patch_queue"
 # ---------------------------------------------------------------------------
 # HOME that does not exist has no canonical form to compare targets with or to grant, and creating
 # the queue would create HOME as a side effect, hiding it from safehouse's own check.
-# Run create_patch_queue in a fresh shell with HOME=$1, PATH prefixed by $2, after running $3
-# between sourcing the lib and the call.
+# Run create_patch_queue in a fresh shell with HOME=HOME_DIR, PATH prefixed by BIN_DIR, after
+# running SETUP between sourcing the lib and the call.
 create_queue_under_home() {
-    CHOPI_RUN_DIR="$CHOPI_RUN_DIR" HOME="$1" PATH="${2:+$2:}$PATH" bash -c \
+    local home_dir="$1" bin_dir="$2" setup="$3"
+    CHOPI_RUN_DIR="$CHOPI_RUN_DIR" HOME="$home_dir" PATH="${bin_dir:+$bin_dir:}$PATH" bash -c \
         '. "$1/.internal/util.sh"; . "$1/.internal/write-targets.sh"; eval "$3"; create_patch_queue "$2"' \
-        _ "$repo" "$work" "$3" 2>&1
+        _ "$repo" "$work" "$setup" 2>&1
 }
 out="$(create_queue_under_home "$TMPDIR/no-home" "" :)"
 assert_nonzero $? "a HOME that does not exist is refused"
@@ -493,8 +497,9 @@ mv "$TMPDIR/real-chopi" "$HOME/.chopi"
 # name: given an existing dir, mv moves FROM into it, which the same dir in another case is.
 rename_case() {
     arity 2
-    mv "$1" "$1.renaming"
-    mv "$1.renaming" "$2"
+    local from="$1" to="$2"
+    mv "$from" "$from.renaming"
+    mv "$from.renaming" "$to"
 }
 
 # A case-insensitive volume (macOS's default) finds the queue's dirs in any case, but Seatbelt

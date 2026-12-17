@@ -119,10 +119,11 @@ preflight_config_placement() {
 # usage: preflight_legacy_network_config CONFIG
 preflight_legacy_network_config() {
     arity 1
+    local config="$1"
     local var
     for var in "${LEGACY_NETWORK_VARS[@]}"; do
         if [ -n "${!var+set}" ]; then
-            echo "chopi: $1 sets $var, which chopi no longer reads." >&2
+            echo "chopi: $config sets $var, which chopi no longer reads." >&2
             legacy_network_advice "$PROXY_CONFIG_DIR/<name>.yaml" \
                 "Then set CHOPI_NETWORK_CONFIG to it instead."
             return 1
@@ -181,19 +182,20 @@ preflight_proxy_config_links() {
 # usage: check_config_file_links FILE WHAT CONSEQUENCE
 check_config_file_links() {
     arity 3
+    local file="$1" what="$2" consequence="$3"
     local info
-    if ! info="$(LC_ALL=C /usr/bin/stat -L -f '%HT:%l' "$1" 2>&1)"; then
+    if ! info="$(LC_ALL=C /usr/bin/stat -L -f '%HT:%l' "$file" 2>&1)"; then
         [[ "$info" == *': No such file or directory' ]] && return 0
-        echo "error: could not check $2 '$1' for other hard links" >&2
+        echo "error: could not check $what '$file' for other hard links" >&2
         echo "$info" >&2
         return 1
     fi
     if [[ "$info" == 'Regular File:'* && "${info#*:}" -gt 1 ]]; then
         refuse_or_warn \
-            "$2 '$1' has other hard links, which the sandboxed command may write through" \
-            "$3" \
+            "$what '$file' has other hard links, which the sandboxed command may write through" \
+            "$consequence" \
             "Review what is in it, as it may have been written through another hard link, then
-replace it with a fresh copy, e.g.: cp '$1' '$1.tmp' && mv '$1.tmp' '$1'" || return 1
+replace it with a fresh copy, e.g.: cp '$file' '$file.tmp' && mv '$file.tmp' '$file'" || return 1
     fi
 }
 
@@ -203,12 +205,13 @@ replace it with a fresh copy, e.g.: cp '$1' '$1.tmp' && mv '$1.tmp' '$1'" || ret
 # usage: require_in_proxy_config_dir RESOLVED PROBLEM FIX
 require_in_proxy_config_dir() {
     arity 3
+    local resolved="$1" problem="$2" fix="$3"
     local config_dir
     resolved_path config_dir "$PROXY_CONFIG_DIR" || return 1
-    is_path_within "$1" "$config_dir" && return 0
-    echo "$2" >&2
+    is_path_within "$resolved" "$config_dir" && return 0
+    echo "$problem" >&2
     echo "Every session keeps its command from changing what is in $PROXY_CONFIG_DIR; elsewhere," >&2
-    echo "another session's could rewrite it, lifting this session's limits. $3" >&2
+    echo "another session's could rewrite it, lifting this session's limits. $fix" >&2
     return 1
 }
 
@@ -260,8 +263,9 @@ resolve_network_config() {
 # usage: resolve_workspace_config_dir RUN_DIR
 resolve_workspace_config_dir() {
     arity 1
+    local run_dir="$1"
     local dir resolved
-    dir="$(workspace_config_dir "$1")" || return 1
+    dir="$(workspace_config_dir "$run_dir")" || return 1
     resolved_path resolved "$dir" || return 1
     require_in_proxy_config_dir "$resolved" \
         "chopi: the repo's own config dir '$dir' leads out of $PROXY_CONFIG_DIR, to '$resolved'." \

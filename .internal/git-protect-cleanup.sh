@@ -19,7 +19,7 @@ set -euo pipefail
 SCRIPT_DIR="$(dirname "${BASH_SOURCE[0]}")"
 . "$SCRIPT_DIR/git-layout.sh"
 
-# Abort the exec-capable sequencing operation in progress in worktree $1, if any, then report
+# Abort the exec-capable sequencing operation in progress in WORKTREE, if any, then report
 # whether the abort actually cleared it.
 abort_inflight() {
     arity 1

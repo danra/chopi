@@ -280,7 +280,7 @@ api_code() { curl -s -o /dev/null -w '%{http_code}' --unix-socket "$SESSION_GH_S
 # api_body HDRS BODY [curl-opts...] URL -- request over the socket, saving headers and body
 api_body() { local hdrs="$1" body="$2"; shift 2; curl -s -D "$hdrs" -o "$body" --unix-socket "$SESSION_GH_SOCK" "$@"; }
 # link_header HDRS -- the Link header line saved by api_body, CR-stripped; empty if none
-link_header() { grep -i '^link:' "$1" | tr -d '\r'; }
+link_header() { local hdrs="$1"; grep -i '^link:' "$hdrs" | tr -d '\r'; }
 
 # 4a. anonymous API read is driven by gh and no token leaks to a non-allowlisted repo.
 #     torvalds/linux isn't allowlisted, so the relay must wipe gh's placeholder Authorization

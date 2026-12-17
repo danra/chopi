@@ -47,10 +47,11 @@ surface_raw() {
     [ "$verbose" = true ] || printf '%s\n' "$line"
 }
 
-# Was the deny "<kind> <host>" $1 already logged this session?
+# Was DENY, a "<kind> <host>", already logged this session?
 deny_seen() {
     arity 1
-    is_item_in_list "$1" "${seen[@]+"${seen[@]}"}"
+    local deny="$1"
+    is_item_in_list "$deny" "${seen[@]+"${seen[@]}"}"
 }
 
 # classify_log <script> <on_deny_cmd> <on_reload_cmd> <verbose>
