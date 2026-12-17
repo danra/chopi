@@ -29,6 +29,7 @@ SHELL_SOURCES = \
 	.internal/chopi-queue-patch.sh \
 	.internal/worktree.sh \
 	.internal/preflight.sh \
+	.internal/workspace-sandbox-loader.sh \
 	config/templates/sandbox.template.sh \
 	test/lib.sh \
 	test/caddyfile-lint.sh \
