@@ -86,12 +86,16 @@ test:
 test-system-bash:
 	@PATH="$(CURDIR)/test/system-bash:$$PATH" $(MAKE) test
 
+# Also parses the shell sources under macOS's own bash, which rejects some that shellcheck and
+# newer bashes accept.
 lint:
 	@if command -v shellcheck >/dev/null 2>&1; then \
 		shellcheck -s bash $(SHELL_SOURCES) && echo "shellcheck: clean"; \
 	else \
 		echo "shellcheck not installed -- skipping (brew install shellcheck)"; \
 	fi
+	@for f in $(SHELL_SOURCES); do test/system-bash/bash -n "$$f" || exit 1; done \
+		&& echo "bash 3.2 parse: clean"
 	@./test/caddyfile-lint.sh
 	@$(MAKE) -C $(PROXY_DIR) lint
 
