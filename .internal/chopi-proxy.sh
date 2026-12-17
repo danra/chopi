@@ -96,7 +96,8 @@ for f in "$CONNECTION_FILTER" "$DENY_HOST_FILTER" "$DENY_KIND_FILTER" \
 done
 
 # Stream smokescreen's combined output through the shared classifier:
-# - Denied connections show as "DENY host @ time" and trigger notifications
+# - Denied connections show as "DENY host @ time" and trigger a notification,
+#   once per host until the network config reloads (deny_banners)
 # - Denials of hosts matching the configured denylist show as a plain "deny(known)" line,
 #   once per host per session -- no notification, repeats dropped
 # - Denials of an allowed host that resolved to a refused address, as on a network with no internet
@@ -117,6 +118,8 @@ format_smokescreen_log() {
     token_source="$(gh_token_source)"
     NETWORK_GROUP="$(reload_banner_group "$NETWORK" "$NETWORK" "$ADD_NETWORK" "$token_source")"
     ADD_NETWORK_GROUP="$(reload_banner_group "$ADD_NETWORK" "$NETWORK" "$ADD_NETWORK" "$token_source")"
+    # The banners' process ends once fd 5 closes, with us.
+    exec 5> >(deny_banners)
     classify_log "$SCRIPT_NAME" notify_deny notify_reload "$VERBOSE"
 }
 
@@ -128,8 +131,7 @@ report_formatter_failure() {
 }
 
 # The banners: a click on one opens the session's log, which has the event in context. Each kind
-# has its own group, lest a frequent kind (denials) bury a rare one. A denial replaces the session's
-# last one, but not another session's.
+# has its own group, lest a frequent kind (denials) bury a rare one.
 #
 # An address deny says so, since the fix differs: the host is already allowed, and the network it
 # resolved on is the one to look at.
@@ -137,9 +139,64 @@ report_formatter_failure() {
 # usage: notify_deny KIND HOST
 notify_deny() {
     arity 2
-    local body="DENY $2"
-    [ "$1" != address ] || body="$body: resolved to a refused address"
-    notify "chopi-proxy-deny-$PARENT_PID" "$LOG" 'connection denied' "$body" "$NOTIFY_ALERT_SECS"
+    local host="${2//$'\n'/ }"
+    [ "$1" != address ] || host="$host (resolved to a refused address)"
+    to_deny_banners "deny $host"
+}
+
+# Write LINE to deny_banners. In a subshell, so that if deny_banners is gone, the SIGPIPE doesn't end
+# the log formatter.
+#
+# usage: to_deny_banners LINE
+to_deny_banners() {
+    arity 1
+    ( printf '%s\n' "$1" >&5 ) || :
+}
+
+# Seconds a denial banner stays up before another may replace it, so that it can be read.
+DENY_HOLD_SECS=5
+
+# Pop the banners of the denied hosts read from stdin, until it ends. Each line is "deny HOST", or
+# "reload" once a network config edit takes effect.
+#
+# A host gets a banner once until a reload. A banner after that tells the user that the edit didn't
+# allow the host.
+#
+# A banner goes up at once, unless the last one is still held. The hosts denied during the hold
+# share the next banner, at its end. A banner replaces the session's last one, but not another
+# session's.
+#
+# A reload drops the hosts held so far: denied before the edit took effect, their banner would
+# follow its confirmation, and tell the user that the edit didn't allow them.
+deny_banners() {
+    arity 0
+    local line hosts left hold_end=0
+    # The hosts denied since the last reload, and those of them due a banner.
+    local -a seen=() due=()
+    while IFS= read -r line; do
+        take_deny_line "$line"
+        # Gather more until the hold is over, or stdin ends.
+        while left=$((hold_end - SECONDS)); [ "$left" -gt 0 ] && IFS= read -r -t "$left" line; do
+            take_deny_line "$line"
+        done
+        [ "${#due[@]}" -gt 0 ] || continue
+        printf -v hosts '%s, ' "${due[@]}"
+        due=()
+        notify "chopi-proxy-deny-$PARENT_PID" "$LOG" 'connection denied' \
+            "DENY ${hosts%, }" "$NOTIFY_ALERT_SECS"
+        hold_end=$((SECONDS + DENY_HOLD_SECS))
+    done
+}
+
+# Take a LINE of deny_banners' input into its seen and due hosts.
+#
+# usage: take_deny_line LINE
+take_deny_line() {
+    arity 1
+    if [ "$1" = reload ]; then seen=() due=(); return; fi
+    local host="${1#deny }"
+    if is_item_in_list "$host" "${seen[@]+"${seen[@]}"}"; then return; fi
+    seen+=("$host") due+=("$host")
 }
 
 # Each network config file's reloads have a banner group of their own, since a reload of one file
@@ -155,7 +212,8 @@ notify_deny() {
 # confirmation is how the user learns that an edit took effect before they retry what it allows.
 # Without one, they learn that the edit went to a file the session doesn't read.
 #
-# The banner says what reloaded and names the file as the proxy's log LINE does.
+# The banner says what reloaded and names the file as the proxy's log LINE does. It may outlive us,
+# so it gets no fd 5, which would keep deny_banners running.
 #
 # usage: notify_reload ok|failed LINE
 notify_reload() {
@@ -167,12 +225,14 @@ notify_reload() {
                                         (.added == true)' 2>/dev/null) \
         || { what='network config' name='the network config' added=false; }
     [ "$added" = true ] && group="$ADD_NETWORK_GROUP"
+    # Ahead of the banner, so deny_banners drops what it holds first.
+    [ "$1" != ok ] || to_deny_banners reload
     case "$1" in
         failed) notify "$group" "$LOG" "$what reload failed" \
                     "Your edit to $name did NOT take effect" "$NOTIFY_ALERT_SECS" ;;
         ok)     notify "$group" "$LOG" "$what reloaded" \
                     "Your edit to $name took effect" "$NOTIFY_CONFIRM_SECS" ;;
-    esac
+    esac 5>&-
 }
 
 echo "[$SCRIPT_NAME] relay log: $CADDY_LOG"

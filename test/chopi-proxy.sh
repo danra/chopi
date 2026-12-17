@@ -758,11 +758,18 @@ assert_not_eq "$(reload_banner_group /x/network /ws1/network)" "$(reload_banner_
     "  -> nor do a base file's and its workspace file's"
 
 
+# The definitions of the proxy's functions NAME..., to eval.
+proxy_functions() {
+    local IFS='|'
+    sed -nE "/^($*)\\(\\) \\{\$/,/^\\}\$/p" "$repo/.internal/chopi-proxy.sh"
+}
+
 # Load the banner callback without launching the proxy. The extracted callback uses the stub and variables.
 # shellcheck disable=SC2034,SC2329
 banner_sequence="$(
-    eval "$(sed -n '/^notify_reload() {$/,/^}$/p' "$repo/.internal/chopi-proxy.sh")"
+    eval "$(proxy_functions notify_reload to_deny_banners)"
     notify() { printf '%s %s\n' "$1" "$3"; }
+    exec 5>/dev/null  # deny_banners'
     NETWORK_GROUP='group(/config/network.yaml /config/ws/network.yaml gh)'
     ADD_NETWORK_GROUP='group(/config/ws/network.yaml /config/network.yaml gh)'
     notify_reload failed '{"network":"/config/ws/network.yaml","added":true,"what":"workspace network config"}'
@@ -775,6 +782,61 @@ group(/config/network.yaml /config/ws/network.yaml gh) network config reload fai
 group(/config/network.yaml /config/ws/network.yaml gh) network config reloaded
 group(/config/network.yaml /config/ws/network.yaml gh) network config reload failed" \
     "each file's reloads go to its own group, keyed by the files and token source it is taken up with, so a base reload leaves the workspace file's failure up"
+
+# ---------------------------------------------------------------------------
+echo "denial banners (one per host, held long enough to read)"
+# ---------------------------------------------------------------------------
+# The messages of the banners popped, a line each, as COMMAND calls the proxy's banner callbacks.
+# The last hold ends with COMMAND.
+# shellcheck disable=SC2034,SC2329  # used by the extracted functions
+banners_of() {
+    (
+        set -euo pipefail
+        eval "$(proxy_functions notify_deny to_deny_banners deny_banners take_deny_line notify_reload)"
+        notify() { case "$3" in 'connection denied') printf '%s\n' "$4" ;; esac; }
+        PARENT_PID=1 LOG=log NETWORK_GROUP=base ADD_NETWORK_GROUP=added DENY_HOLD_SECS=2
+        "$@" 5>&1 >/dev/null | deny_banners
+    )
+}
+deny_all() {
+    local host
+    for host in "$@"; do notify_deny "" "$host"; done
+}
+
+assert_eq "$(banners_of deny_all a.com a.com a.com)" "DENY a.com" \
+    "a retried host gets a single banner"
+assert_eq "$(banners_of deny_all a.com b.com a.com c.com b.com)" "DENY a.com
+DENY b.com, c.com" "the first denial's banner goes up at once, and the new hosts during its hold share the next"
+
+# shellcheck disable=SC2329
+deny_across_holds() { deny_all a.com b.com; sleep 3; deny_all c.com; }
+assert_eq "$(banners_of deny_across_holds)" "DENY a.com
+DENY b.com
+DENY c.com" "the banner due goes up as the hold ends, with no further denial to prompt it"
+
+# shellcheck disable=SC2329
+deny_around_reload() { deny_all a.com; notify_reload "$1" '{}'; deny_all a.com; }
+assert_eq "$(banners_of deny_around_reload ok)" "DENY a.com
+DENY a.com" "a host still denied after a config reload gets a banner again"
+assert_eq "$(banners_of deny_around_reload failed)" "DENY a.com" \
+    "  -> but not after a failed one, which changed nothing"
+
+# shellcheck disable=SC2329
+deny_due_around_reload() { deny_all a.com b.com; notify_reload ok '{}'; deny_all b.com; }
+assert_eq "$(banners_of deny_due_around_reload)" "DENY a.com
+DENY b.com" "a host due a banner as the config reloads is named in it once"
+
+# shellcheck disable=SC2329
+deny_held_across_reload() { deny_all a.com b.com; notify_reload "$1" '{}'; }
+assert_eq "$(banners_of deny_held_across_reload ok)" "DENY a.com" \
+    "a host held as the config reloads gets no banner, which would follow the confirmation"
+assert_eq "$(banners_of deny_held_across_reload failed)" "DENY a.com
+DENY b.com" "  -> but does after a failed reload"
+
+assert_eq "$(banners_of notify_deny address a.com)" "DENY a.com (resolved to a refused address)" \
+    "an address deny's banner says so"
+assert_eq "$(banners_of notify_deny "" $'a.com\nb.com')" "DENY a.com b.com" \
+    "a newline in a host can't pass for another host"
 
 # ---------------------------------------------------------------------------
 summary
