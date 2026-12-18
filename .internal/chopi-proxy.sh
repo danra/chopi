@@ -30,7 +30,7 @@ ADD_NETWORK=""
 VERBOSE=false
 # The --dir, which chopi made for us, is ours to remove, however we exit: only once what we lead is
 # gone, as chopi-smokescreen and Caddy keep their temporaries, and the API relay's socket, in it.
-# Set first thing, so a stop signal from here on, before lead_group passes it on, removes it too.
+# Set first thing, so a TERM or HUP from here on, before lead_group passes it on, removes it too.
 trap '[ -z "$PROXY_DIR" ] || rm -rf "$PROXY_DIR"' EXIT
 trap 'exit 143' TERM HUP
 
@@ -263,9 +263,9 @@ run_smokescreen() {
 # returns still goes to the startup's stderr, where nothing reads it.
 #
 # We stay running, so that Caddy goes with chopi-smokescreen however chopi-smokescreen ends.
-# chopi's stop signal reaches chopi-smokescreen as a TERM from us. chopi-smokescreen's temporaries,
-# Caddy's among them, go in our private dir, which we remove once chopi-smokescreen is gone (see the
-# EXIT trap above).
+# An INT, TERM or HUP sent to chopi reaches chopi-smokescreen as a TERM from us.
+# chopi-smokescreen's temporaries, Caddy's among them, go in our private dir, which we remove once
+# chopi-smokescreen is gone (see the EXIT trap above).
 #
 # chopi-smokescreen's output goes through this to the formatter: a background job of ours, unlike a
 # process substitution, which bash 3.2 gives no pid to wait for. Waiting for it, rather than
@@ -284,7 +284,7 @@ TMPDIR="$PROXY_DIR" lead_group run_smokescreen "$PROXY_DIR" "$PARENT_PID" "$NETW
     "$CHOPI_DIR/.internal/github-relays-config.sh" "$CADDY_LOG" "$ADD_NETWORK" \
     4>&2 2>&1 >&3 3>&- || status=$?
 exec 3>&-
-# Our end of the FIFO closed, the formatter ends once it reads the rest. A second stop signal while
+# Our end of the FIFO closed, the formatter ends once it reads the rest. A second TERM or HUP while
 # it does stops us waiting.
 wait "$formatter" || :
 # Not a plain `exit "$status"`: shellcheck would take every function only traps and lead_group

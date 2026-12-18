@@ -868,15 +868,15 @@ make_private_dir() {
 # Run COMMAND in the background, in a process group of its own, and once it exits -- however it
 # exits, a SIGKILL or a crash included -- TERM the rest of that group and return its status.
 # This keeps COMMAND's helpers (Caddy) from outliving it, while leaving our caller's group alone.
-# A stop signal sent to us is passed on to COMMAND as a TERM, so it stops as it would have stopped
+# A TERM or HUP sent to us is passed on to COMMAND as a TERM, so it stops as it would have stopped
 # itself.
-# Once COMMAND is gone, our caller's handling of stop signals is put back as it was.
+# Once COMMAND is gone, our caller's handling of TERM and HUP is put back as it was.
 # It may be called under `set -e`, as its tests call it, so a command here that may fail harmlessly
 # (a kill finding nothing left to stop) must be guarded: unguarded, it would end lead_group short of
 # its cleanup.
 #
 # COMMAND should be a shell function, which may exec a program, as chopi-proxy.sh's does. Under
-# macOS's bash 3.2, a program run as COMMAND itself can drop a stop signal passed on to it just as
+# macOS's bash 3.2, a program run as COMMAND itself can drop a TERM passed on to it just as
 # it starts, and run on.
 #
 # usage: lead_group COMMAND [ARGS...]

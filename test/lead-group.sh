@@ -35,7 +35,7 @@ bash -c 'set -m; bash -c "set -euo pipefail; . \"\$1\"; lead_group sh -c \"sleep
 helper="$(cat "$helper_pid_file")"
 assert_pid_exits "$helper" "a helper COMMAND left running is stopped as COMMAND exits"
 
-# A stand-in for a COMMAND that handles its stop signals itself, as chopi-smokescreen and Caddy do:
+# A stand-in for a COMMAND that handles a TERM itself, as chopi-smokescreen and Caddy do:
 # once ready it touches the file READY, and it writes the signals it got, up to a moment past its
 # first TERM, to the file LOG.
 #
@@ -54,7 +54,7 @@ time.sleep(0.2)  # for a signal that comes with the TERM
 open(log, "w").write(" ".join(signal.Signals(sig).name for sig in got))
 '
 
-# A stop signal sent to the leader alone (a plain `kill <chopi-proxy pid>`) must stop what it leads
+# A TERM or HUP sent to the leader alone (a plain `kill <chopi-proxy pid>`) must stop what it leads
 # too: left behind, chopi-smokescreen and Caddy would serve on, with the GitHub token, unsupervised.
 for sig in TERM HUP; do
     child_pid_file="$TMPDIR/lead-group-child-$sig"
@@ -71,7 +71,7 @@ for sig in TERM HUP; do
     assert_pid_exits "$child" "SIG$sig to lead_group's leader stops what it leads"
 done
 
-# A stop signal that comes as COMMAND starts, before lead_group has its pid, must still stop it. A
+# A TERM or HUP that comes as COMMAND starts, before lead_group has its pid, must still stop it. A
 # DEBUG trap sends the signal just as COMMAND is forked, right before `pid=$!`, and records `$!`
 # only once lead_group waits, not to hold up the signal's passing on. If the trap never fires, no
 # pid is recorded and the check fails too. COMMAND is a shell function, as chopi-proxy's
@@ -99,12 +99,12 @@ for shell in bash /bin/bash; do
         for _ in {1..50}; do [ -s "$child_pid_file" ] && break; sleep 0.1; done
     ) 2>/dev/null
     assert_pid_exits "$(cat "$child_pid_file" 2>/dev/null)" \
-        "a stop signal as COMMAND starts stops it ($shell)"
+        "a TERM as COMMAND starts stops it ($shell)"
 done
 
-# A stop signal that comes once lead_group has COMMAND's pid, but before it checks for one that
+# A TERM or HUP that comes once lead_group has COMMAND's pid, but before it checks for one that
 # came earlier, must reach COMMAND as one TERM, not as one from the trap and another from that
-# check: a second stop signal makes many a program (a Go server such as chopi-smokescreen) quit at
+# check: a second TERM makes many a program (a Go server such as chopi-smokescreen) quit at
 # once, skipping its orderly shutdown. A DEBUG trap sends the signal right after `pid=$!`, once
 # COMMAND is ready to count what it gets.
 signals_file="$TMPDIR/lead-group-once-signals"
@@ -126,9 +126,9 @@ ready_file="$TMPDIR/lead-group-once-ready"
     wait $!
 ) 2>/dev/null
 assert_eq "$(cat "$signals_file" 2>/dev/null)" "SIGTERM" \
-    "a stop signal right after COMMAND starts reaches it as one TERM"
+    "a TERM right after COMMAND starts reaches it as one TERM"
 
-# A stop signal passed on to COMMAND cuts lead_group's wait short. lead_group's exit status must
+# A TERM passed on to COMMAND cuts lead_group's wait short. lead_group's exit status must
 # still be COMMAND's, not the interrupted wait's 143. Here COMMAND exits 0 on the TERM. A `kill`
 # that lingers after sending keeps lead_group's trap busy until COMMAND has exited, so COMMAND is
 # gone by the time the cut-short wait returns.
@@ -152,7 +152,7 @@ time.sleep(30)
     kill -TERM "$leader"
     wait "$leader"
 ) 2>/dev/null || st=$?
-assert_zero "$st" "a stop signal passed on leaves lead_group with COMMAND's own status"
+assert_zero "$st" "a TERM passed on leaves lead_group with COMMAND's own status"
 
 # chopi-smokescreen leads its group, for Caddy to go with it however it goes: here a stand-in for
 # Caddy, which COMMAND starts, left in the group as COMMAND is killed outright.
@@ -174,12 +174,12 @@ bash -c 'set -euo pipefail; . "$1"; lead_group sh -c "exit 3"' _ "$repo/.interna
     2>/dev/null || st=$?
 assert_eq "$st" 3 "lead_group returns its command's status, its group gone with it"
 
-# Once returned, lead_group leaves its caller's handling of stop signals as it found it: a trap
+# Once returned, lead_group leaves its caller's handling of TERM and HUP as it found it: a trap
 # put back, and a signal it had left alone fatal again rather than still ignored.
 # shellcheck disable=SC2016 # expanded by the inner shell
 out="$(bash -c 'set -euo pipefail; . "$1"; trap "echo caught" TERM; lead_group true; trap -p TERM HUP' \
     _ "$repo/.internal/util.sh" 2>&1)"
-assert_eq "$out" "trap -- 'echo caught' SIGTERM" "lead_group puts back its caller's stop signal handling"
+assert_eq "$out" "trap -- 'echo caught' SIGTERM" "lead_group puts back its caller's TERM and HUP handling"
 
 # ---------------------------------------------------------------------------
 summary
