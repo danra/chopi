@@ -348,24 +348,23 @@ overlaps_proxy_run_dir() {
     overlapping_dirs "$(realpath_or_self "$path")" "$(realpath_or_self "$PROXY_RUN_DIR")"
 }
 
-# Does PATH reach any proxy config (proxy_config_paths), in either direction? Setting VAR to the
-# config it reaches, or to nothing; failing only if the config paths cannot be checked.
+# Does PATH reach any proxy config (proxy_config_paths), in either direction? Printing the config
+# it reaches, or nothing; failing only if the config paths cannot be checked.
 # The proxy hot-reloads it, so nothing that changes it unreviewed may reach it.
 #
-# usage: overlaps_proxy_config VAR PATH
+# usage: overlaps_proxy_config PATH
 overlaps_proxy_config() {
-    arity 2
-    local _opc_var="$1" _opc_path="$2"
-    local _opc_real _opc_config _opc_paths
-    proxy_config_paths _opc_paths || return 1
-    resolved_path _opc_real "$_opc_path" || return 1
-    for _opc_config in "${_opc_paths[@]}"; do
-        if overlapping_dirs "$_opc_real" "$_opc_config"; then
-            printf -v "$_opc_var" '%s' "$_opc_config"
+    arity 1
+    local path="$1"
+    local real config paths
+    proxy_config_paths paths || return 1
+    real="$(resolved_path "$path")" || return 1
+    for config in "${paths[@]}"; do
+        if overlapping_dirs "$real" "$config"; then
+            printf '%s\n' "$config"
             return 0
         fi
     done
-    printf -v "$_opc_var" '%s' ''
 }
 
 # Print the GitHub token the environment sets, as it is: GH_TOKEN, then GITHUB_TOKEN. A SET variable
@@ -517,45 +516,46 @@ reject_newline_path() {
     done
 }
 
-# Set VAR to NAME as DIR holds it on disk. A case-insensitive volume (macOS's default) finds a name in
+# Print NAME as DIR holds it on disk. A case-insensitive volume (macOS's default) finds a name in
 # any case, but Seatbelt matches a path in its case on disk: a rule in another case protects nothing.
 # NAME as given where DIR has no entry by it. Fails where no single entry spells it, which a name
-# differing in more than case (Unicode normalization, say) would need. Fails on a newline in NAME.
+# differing in more than case (Unicode normalization, say) would need. Fails on a newline in NAME,
+# which a command substitution capturing the output would strip from its end.
 # find reads the names from DIR, and finds a symlink by its own, without following it. Not Bash's
 # globbing: on macOS, Bash at times dies of SIGBUS globbing in a subshell, which the walk runs in.
 #
-# usage: disk_name VAR DIR NAME
+# usage: disk_name DIR NAME
 disk_name() {
-    arity 3
-    local _dn_var="$1" _dn_dir="$2" _dn_name="$3"
-    local _dn_pattern _dn_entry _dn_matches=()
-    reject_newline_path "$_dn_name" || return 1
-    if [ ! -e "$_dn_dir/$_dn_name" ] && [ ! -L "$_dn_dir/$_dn_name" ]; then
-        printf -v "$_dn_var" '%s' "$_dn_name"
+    arity 2
+    local dir="$1" name="$2"
+    local pattern entry matches=()
+    reject_newline_path "$name" || return 1
+    if [ ! -e "$dir/$name" ] && [ ! -L "$dir/$name" ]; then
+        printf '%s\n' "$name"
         return 0
     fi
     # The name as a pattern matching only itself, in any case: its pattern characters escaped,
     # the backslash first.
-    _dn_pattern="${_dn_name//\\/\\\\}"
-    _dn_pattern="${_dn_pattern//\*/\\*}"
-    _dn_pattern="${_dn_pattern//\?/\\?}"
-    _dn_pattern="${_dn_pattern//\[/\\[}"
+    pattern="${name//\\/\\\\}"
+    pattern="${pattern//\*/\\*}"
+    pattern="${pattern//\?/\\?}"
+    pattern="${pattern//\[/\\[}"
     # NUL-separated, as other names in DIR may hold a newline.
-    while IFS= read -r -d '' _dn_entry; do
-        _dn_entry="${_dn_entry##*/}"
+    while IFS= read -r -d '' entry; do
+        entry="${entry##*/}"
         # Exactly as given: the one, on a case-sensitive volume holding it in other cases too.
-        if [ "$_dn_entry" = "$_dn_name" ]; then
-            _dn_matches=("$_dn_name")
+        if [ "$entry" = "$name" ]; then
+            matches=("$name")
             break
         fi
-        _dn_matches+=("$_dn_entry")
+        matches+=("$entry")
     # Its stderr dropped: it complains of unreadable dirs it walks past, and a miss is told below.
-    done < <(find "${_dn_dir:-/}" -mindepth 1 -maxdepth 1 -iname "$_dn_pattern" -print0 2>/dev/null)
-    case "${#_dn_matches[@]}" in
-        1)  printf -v "$_dn_var" '%s' "${_dn_matches[0]}" ;;
-        0)  printf 'chopi: cannot tell how %q is spelled on disk\n' "$_dn_dir/$_dn_name" >&2
+    done < <(find "${dir:-/}" -mindepth 1 -maxdepth 1 -iname "$pattern" -print0 2>/dev/null)
+    case "${#matches[@]}" in
+        1)  printf '%s\n' "${matches[0]}" ;;
+        0)  printf 'chopi: cannot tell how %q is spelled on disk\n' "$dir/$name" >&2
             return 1 ;;
-        *)  printf 'chopi: %q names more than one entry, only in other cases\n' "$_dn_dir/$_dn_name" >&2
+        *)  printf 'chopi: %q names more than one entry, only in other cases\n' "$dir/$name" >&2
             return 1 ;;
     esac
 }
@@ -586,7 +586,7 @@ resolution_paths() {
             "" | .) continue ;;
             ..)     cur="${cur%/*}"; continue ;;
         esac
-        disk_name node "$cur" "$node" || return 1
+        node="$(disk_name "$cur" "$node")" || return 1
         if [ -L "$cur/$node" ] && target="$(readlink -n "$cur/$node" && printf '.')"; then
             # The marker keeps Bash from stripping trailing newlines in the target.
             target="${target%.}"
@@ -649,16 +649,16 @@ missing_note() {
     [ -e "$path" ] || printf ' (not created yet)'
 }
 
-# Set VAR to where PATH resolves: the last line of its resolution_paths. That is its real path
+# Print where PATH resolves: the last line of its resolution_paths. That is its real path
 # when it exists; past a missing node, the rest is appended unresolved.
 #
-# usage: resolved_path VAR PATH
+# usage: resolved_path PATH
 resolved_path() {
-    arity 2
-    local _rp_var="$1" _rp_path="$2"
-    local _rp_paths
-    _rp_paths="$(resolution_paths "$_rp_path")" || return 1
-    printf -v "$_rp_var" '%s' "${_rp_paths##*$'\n'}"
+    arity 1
+    local path="$1"
+    local paths
+    paths="$(resolution_paths "$path")" || return 1
+    printf '%s\n' "${paths##*$'\n'}"
 }
 
 # Set array VAR to the config files running sessions' proxies read, as listed in their dirs

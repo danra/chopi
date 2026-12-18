@@ -239,9 +239,9 @@ if [ "$EUID" -ne 0 ]; then
         "could not list the running sessions in '$TMPDIR/run'"
 fi
 rm -r "$closed_dir"
-config=stale
-overlaps_proxy_config config "$work"
-assert_eq "$config" "" "  -> a path reaching none of them clears the variable naming the config reached"
+out="$(overlaps_proxy_config "$work")"; st=$?
+assert_zero "$st" "  -> a path reaching none of them is checked"
+assert_eq "$out" "" "  -> printing no config"
 
 # Inside the workspace is allowed: the profile denies writing to the target to enforce review
 mkdir -p "$work/sub"

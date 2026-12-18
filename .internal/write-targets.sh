@@ -146,7 +146,7 @@ validate_write_target() {
     # The proxy's config sets the sessions' outgoing limits, which it hot-reloads: an approved patch
     # must not be the way to lift them.
     local config
-    overlaps_proxy_config config "$path" || return 1
+    config="$(overlaps_proxy_config "$path")" || return 1
     if [ -n "$config" ]; then
         echo "$prog: safe write target overlaps the proxy's config $config: $path" >&2
         return 1
@@ -290,7 +290,7 @@ check_queue_node() {
         echo "       grants can cause that. To repair, delete it." >&2
         return 1
     fi
-    disk_name on_disk "$dir" "$name" || return 1
+    on_disk="$(disk_name "$dir" "$name")" || return 1
     [ "$on_disk" = "$name" ] && return 0
     echo "chopi: refusing '$node' in the patch queue: it is spelled '$dir/$on_disk'" >&2
     echo "       on disk, which chopi never makes. To repair, rename it as chopi spells it," >&2

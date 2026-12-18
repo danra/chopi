@@ -728,7 +728,7 @@ main() {
             echo "              queues in '$CHOPI_PATCH_QUEUE_ROOT'" >&2
             return 1
         fi
-        disk_name name "$CHOPI_PATCH_QUEUE_ROOT" "${named##*/}" || return 1
+        name="$(disk_name "$CHOPI_PATCH_QUEUE_ROOT" "${named##*/}")" || return 1
         review_workspace_queue "$CHOPI_PATCH_QUEUE_ROOT/$name"
     else
         for queue_dir in "$CHOPI_PATCH_QUEUE_ROOT"/*; do

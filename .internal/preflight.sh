@@ -64,7 +64,7 @@ preflight_initial() {
     # profile denies the command any change to it whatever the workspace (write_proxy_config_profile),
     # so CHOPI_ALLOW_SELF may downgrade this, for working on chopi, whose dir holds the default ones.
     local config
-    overlaps_proxy_config config "$workspace_dir" || return 1
+    config="$(overlaps_proxy_config "$workspace_dir")" || return 1
     if [ -n "$config" ]; then
         refuse_or_warn \
             "workspace '$workspace_dir' overlaps the proxy's config ('$config')" \
@@ -207,7 +207,7 @@ require_in_proxy_config_dir() {
     arity 3
     local resolved="$1" problem="$2" fix="$3"
     local config_dir
-    resolved_path config_dir "$PROXY_CONFIG_DIR" || return 1
+    config_dir="$(resolved_path "$PROXY_CONFIG_DIR")" || return 1
     is_path_within "$resolved" "$config_dir" && return 0
     echo "$problem" >&2
     echo "Every session keeps its command from changing what is in $PROXY_CONFIG_DIR; elsewhere," >&2
@@ -245,7 +245,7 @@ resolve_network_config() {
     esac
     # Checked first: resolved_path appends what follows a missing node unresolved.
     [ -f "$path" ] || { echo "chopi: no CHOPI_NETWORK_CONFIG file at '$path'" >&2; return 1; }
-    resolved_path resolved "$path" || return 1
+    resolved="$(resolved_path "$path")" || return 1
     if [ "$path" != "$default" ]; then
         require_in_proxy_config_dir "$resolved" \
             "chopi: CHOPI_NETWORK_CONFIG must be in $PROXY_CONFIG_DIR, got '$path'" \
@@ -266,7 +266,7 @@ resolve_workspace_config_dir() {
     local run_dir="$1"
     local dir resolved
     dir="$(workspace_config_dir "$run_dir")" || return 1
-    resolved_path resolved "$dir" || return 1
+    resolved="$(resolved_path "$dir")" || return 1
     require_in_proxy_config_dir "$resolved" \
         "chopi: the repo's own config dir '$dir' leads out of $PROXY_CONFIG_DIR, to '$resolved'." \
         "Replace the link on the way with a dir." || return 1
