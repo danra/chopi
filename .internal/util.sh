@@ -903,7 +903,9 @@ lead_group() {
         [ -n "$signaled" ] || break
     done
     trap '' TERM HUP
-    # The group outlives COMMAND, its ID with it, for as long as a helper of COMMAND's is in it.
+    # kill of a negative number targets a group id, here the one of the leading process above - the
+    # group id is the same as its leading process's. This kills any remaining helper processes in the
+    # group.
     kill -TERM -- "-$pid" 2>/dev/null || :
     trap - TERM HUP
     eval "$callers_traps"
