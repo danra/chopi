@@ -372,6 +372,10 @@ out="$( PROXY_CONFIG_DIR="$rp/newline-config-link"
 assert_nonzero "$st" "a configured path in the sibling of a config dir ending in a newline is refused"
 assert_contains "$out" "must not contain a newline" "  -> rejecting the config dir's newline target"
 
+out="$(disk_name name "$rp/team" $'rules.yaml\n' 2>&1)"; st=$?
+assert_nonzero "$st" "disk_name refuses a name holding a newline"
+assert_contains "$out" "must not contain a newline" "  -> saying why"
+
 out="$( CHOPI_NETWORK_CONFIG=""; CHOPI_DIR="$rp/chopi"
         ln -s "$rp/team/rules.yaml" "$rp/chopi/config/network.yaml"
         resolve_network_config && printf '%s' "$CHOPI_NETWORK_CONFIG" )"

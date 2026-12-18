@@ -520,7 +520,7 @@ reject_newline_path() {
 # Set VAR to NAME as DIR holds it on disk. A case-insensitive volume (macOS's default) finds a name in
 # any case, but Seatbelt matches a path in its case on disk: a rule in another case protects nothing.
 # NAME as given where DIR has no entry by it. Fails where no single entry spells it, which a name
-# differing in more than case (Unicode normalization, say) would need.
+# differing in more than case (Unicode normalization, say) would need. Fails on a newline in NAME.
 # find reads the names from DIR, and finds a symlink by its own, without following it. Not Bash's
 # globbing: on macOS, Bash at times dies of SIGBUS globbing in a subshell, which the walk runs in.
 #
@@ -529,6 +529,7 @@ disk_name() {
     arity 3
     local _dn_var="$1" _dn_dir="$2" _dn_name="$3"
     local _dn_pattern _dn_entry _dn_matches=()
+    reject_newline_path "$_dn_name" || return 1
     if [ ! -e "$_dn_dir/$_dn_name" ] && [ ! -L "$_dn_dir/$_dn_name" ]; then
         printf -v "$_dn_var" '%s' "$_dn_name"
         return 0
