@@ -54,24 +54,22 @@ time.sleep(0.2)  # for a signal that comes with the TERM
 open(log, "w").write(" ".join(signal.Signals(sig).name for sig in got))
 '
 
-# A TERM or HUP sent to the leader alone (a plain `kill <chopi-proxy pid>`) must stop what it leads
-# too: left behind, chopi-smokescreen and Caddy would serve on, with the GitHub token, unsupervised.
-for sig in TERM HUP; do
-    child_pid_file="$TMPDIR/lead-group-child-$sig"
-    (
-        set -m
-        bash -c 'set -euo pipefail; . "$1"; lead_group sh -c "echo \$\$ > \"\$1\"; exec sleep 30" sh "$2"' \
-            lead "$repo/.internal/util.sh" "$child_pid_file" &
-        leader=$!
-        for _ in {1..50}; do [ -s "$child_pid_file" ] && break; sleep 0.1; done
-        kill -"$sig" "$leader"
-        wait "$leader"
-    ) 2>/dev/null
-    child="$(cat "$child_pid_file")"
-    assert_pid_exits "$child" "SIG$sig to lead_group's leader stops what it leads"
-done
+# A TERM sent to the leader alone (a plain `kill <chopi-proxy pid>`) must stop what it leads too:
+# left behind, chopi-smokescreen and Caddy would serve on, with the GitHub token, unsupervised.
+child_pid_file="$TMPDIR/lead-group-child"
+(
+    set -m
+    bash -c 'set -euo pipefail; . "$1"; lead_group sh -c "echo \$\$ > \"\$1\"; exec sleep 30" sh "$2"' \
+        lead "$repo/.internal/util.sh" "$child_pid_file" &
+    leader=$!
+    for _ in {1..50}; do [ -s "$child_pid_file" ] && break; sleep 0.1; done
+    kill -TERM "$leader"
+    wait "$leader"
+) 2>/dev/null
+child="$(cat "$child_pid_file")"
+assert_pid_exits "$child" "SIGTERM to lead_group's leader stops what it leads"
 
-# A TERM or HUP that comes as COMMAND starts, before lead_group has its pid, must still stop it. A
+# A TERM that comes as COMMAND starts, before lead_group has its pid, must still stop it. A
 # DEBUG trap sends the signal just as COMMAND is forked, right before `pid=$!`, and records `$!`
 # only once lead_group waits, not to hold up the signal's passing on. If the trap never fires, no
 # pid is recorded and the check fails too. COMMAND is a shell function, as chopi-proxy's
@@ -102,7 +100,7 @@ for shell in bash /bin/bash; do
         "a TERM as COMMAND starts stops it ($shell)"
 done
 
-# A TERM or HUP that comes once lead_group has COMMAND's pid, but before it checks for one that
+# A TERM that comes once lead_group has COMMAND's pid, but before it checks for one that
 # came earlier, must reach COMMAND as one TERM, not as one from the trap and another from that
 # check: a second TERM makes many a program (a Go server such as chopi-smokescreen) quit at
 # once, skipping its orderly shutdown. A DEBUG trap sends the signal right after `pid=$!`, once
@@ -174,12 +172,16 @@ bash -c 'set -euo pipefail; . "$1"; lead_group sh -c "exit 3"' _ "$repo/.interna
     2>/dev/null || st=$?
 assert_eq "$st" 3 "lead_group returns its command's status, its group gone with it"
 
-# Once returned, lead_group leaves its caller's handling of TERM and HUP as it found it: a trap
-# put back, and a signal it had left alone fatal again rather than still ignored.
+# Once returned, lead_group leaves its caller's handling of TERM as it found it: a trap put back,
+# and a TERM it had left alone fatal again rather than still ignored.
 # shellcheck disable=SC2016 # expanded by the inner shell
-out="$(bash -c 'set -euo pipefail; . "$1"; trap "echo caught" TERM; lead_group true; trap -p TERM HUP' \
+out="$(bash -c 'set -euo pipefail; . "$1"; trap "echo caught" TERM; lead_group true; trap -p TERM' \
     _ "$repo/.internal/util.sh" 2>&1)"
-assert_eq "$out" "trap -- 'echo caught' SIGTERM" "lead_group puts back its caller's TERM and HUP handling"
+assert_eq "$out" "trap -- 'echo caught' SIGTERM" "lead_group puts back its caller's TERM trap"
+# shellcheck disable=SC2016 # expanded by the inner shell
+out="$(bash -c 'set -euo pipefail; . "$1"; lead_group true; trap -p TERM' \
+    _ "$repo/.internal/util.sh" 2>&1)"
+assert_eq "$out" "" "lead_group leaves an untrapped TERM fatal again"
 
 # ---------------------------------------------------------------------------
 summary

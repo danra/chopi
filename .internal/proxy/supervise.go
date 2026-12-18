@@ -487,9 +487,9 @@ func reportPorts(path string, p ports) error {
 	return writeAtomically(path, fmt.Sprintf("proxy %d\nrelay %d\n", p.proxy, p.relay), 0o600)
 }
 
-// stopSignals returns a context done once the proxy is asked to stop: by chopi's TERM as the
-// session ends, or a stray HUP.
+// stopSignals returns a context done once the proxy is asked to stop, by chopi's TERM as the
+// session ends.
 func stopSignals() context.Context {
-	ctx, _ := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
+	ctx, _ := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	return ctx
 }

@@ -30,9 +30,9 @@ ADD_NETWORK=""
 VERBOSE=false
 # The --dir, which chopi made for us, is ours to remove, however we exit: only once what we lead is
 # gone, as chopi-smokescreen and Caddy keep their temporaries, and the API relay's socket, in it.
-# Set first thing, so a TERM or HUP from here on, before lead_group passes it on, removes it too.
+# Set first thing, so a TERM from here on, before lead_group passes it on, removes it too.
 trap '[ -z "$PROXY_DIR" ] || rm -rf "$PROXY_DIR"' EXIT
-trap 'exit 143' TERM HUP
+trap 'exit 143' TERM
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -284,8 +284,8 @@ TMPDIR="$PROXY_DIR" lead_group run_smokescreen "$PROXY_DIR" "$PARENT_PID" "$NETW
     "$CHOPI_DIR/.internal/github-relays-config.sh" "$CADDY_LOG" "$ADD_NETWORK" \
     4>&2 2>&1 >&3 3>&- || status=$?
 exec 3>&-
-# Our end of the FIFO closed, the formatter ends once it reads the rest. A second TERM or HUP while
-# it does stops us waiting.
+# Our end of the FIFO closed, the formatter ends once it reads the rest. A second TERM while it
+# does stops us waiting.
 wait "$formatter" || :
 # Not a plain `exit "$status"`: shellcheck would take every function only traps and lead_group
 # call for unreachable (SC2329).

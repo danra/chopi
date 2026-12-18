@@ -496,7 +496,7 @@ printf 'TMPDIR=%s\\n' "\${TMPDIR-<unset>}" >> "$TMPDIR/stub-args"
 # Owning its dir as chopi-proxy.sh does.
 dir=""
 trap '[ "\$STUB_PLAN" != slow-stop ] || sleep 0.5; [ -z "\$dir" ] || rm -rf "\$dir"' EXIT
-trap 'exit 143' TERM HUP
+trap 'exit 143' TERM
 while [ "\$#" -gt 0 ]; do
     case "\$1" in
         --log) log="\$2" ;;

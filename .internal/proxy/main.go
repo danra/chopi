@@ -35,7 +35,7 @@
 //   - Once smokescreen listens and Caddy serves, the ports are reported in DIR/ports, for chopi
 //     to learn them from, and to know the proxy is up, and a line says where on stdout. Until then,
 //     errors go to stderr, for chopi to show; from then on, everything goes to stdout, the log.
-//   - The proxy stops once process PID (chopi) exits, or on TERM or HUP; if the Caddy serving
+//   - The proxy stops once process PID (chopi) exits, or on TERM; if the Caddy serving
 //     exits, it stops too, so nothing is left serving half the session. Caddy is stopped with it.
 
 package main
