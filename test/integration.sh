@@ -419,6 +419,10 @@ ctrl_c_session() {
 out="$(ctrl_c_session /bin/sh -c ': > ctrl-c-ready; exec sleep 30')"
 assert_eq "$out" "job status 130" "chopi dies of a Ctrl-C that kills the command"
 
+out="$(ctrl_c_session /bin/sh -c 'trap "exit 3" INT; : > ctrl-c-ready; sleep 30; exit 1')"
+assert_eq "$out" $'chopi exited 3\njob status 0' \
+    "chopi carries on after a Ctrl-C that doesn't kill the command, keeping the command's exit status when it exits"
+
 
 # ---------------------------------------------------------------------------
 echo "--verbose gates the safehouse command echo"
