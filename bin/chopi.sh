@@ -62,8 +62,21 @@ chopi_on_signal() {
     kill -"$signal" "$$"
 }
 
+# A Ctrl-C sends INT to us as well as to the command we run; chopi only acts on it when the command
+# dies of it.
+chopi_command_running=""
+chopi_int_noted=""
+# shellcheck disable=SC2329  # invoked via the INT trap below
+chopi_on_int() {
+    if [ -n "$chopi_command_running" ]; then
+        chopi_int_noted=1
+    else
+        chopi_on_signal INT
+    fi
+}
+
 trap chopi_teardown EXIT
-trap 'chopi_on_signal INT'  INT
+trap chopi_on_int INT
 trap 'chopi_on_signal TERM' TERM
 trap 'chopi_on_signal HUP'  HUP
 
@@ -339,6 +352,7 @@ main() {
     # errexit off around safehouse so a non-zero exit from the sandboxed command is captured
     # and propagated (so `chopi cmd && next` short-circuits) instead of aborting here.
     set +e
+    chopi_command_running=1
     [ -n "$verbose" ] && { echo; set -x; }
     safehouse \
         "${CHOPI_SAFEHOUSE_FLAGS[@]+"${CHOPI_SAFEHOUSE_FLAGS[@]}"}" \
@@ -368,6 +382,11 @@ main() {
         "${wrapper_cmd[@]}" \
         "${cmd_argv[@]}"
     { local rc=$?; set +x; } 2>/dev/null
+    chopi_command_running=""
+    # 130 is the status of a command killed by INT (see chopi_on_int).
+    if [ -n "$chopi_int_noted" ] && [ "$rc" -eq 130 ]; then
+        chopi_on_signal INT
+    fi
     stop_session_proxy
 
     if [ -n "$worktree_dir" ] && [ -t 2 ]; then
