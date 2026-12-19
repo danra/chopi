@@ -399,6 +399,28 @@ assert_eq "$out" "$CHOPI_DIR" "the sandboxed command can tell it is confined, an
 
 
 # ---------------------------------------------------------------------------
+echo "a Ctrl-C at the terminal"
+# ---------------------------------------------------------------------------
+ctrl_c_session() {
+    local ready="$ws/ctrl-c-ready"
+    rm -f "$ready"
+    (
+        set -m
+        { chopi_t "$@" </dev/null >/dev/null 2>&1; echo "chopi exited $?"; } &
+        session=$!
+        for _ in {1..150}; do [ -e "$ready" ] && break; sleep 0.1; done
+        kill -INT -- "-$session"
+        wait "$session"
+        echo "job status $?"
+    ) 2>/dev/null
+    rm -f "$ready"
+}
+
+out="$(ctrl_c_session /bin/sh -c ': > ctrl-c-ready; exec sleep 30')"
+assert_eq "$out" "job status 130" "chopi dies of a Ctrl-C that kills the command"
+
+
+# ---------------------------------------------------------------------------
 echo "--verbose gates the safehouse command echo"
 # ---------------------------------------------------------------------------
 # The safehouse command line is echoed (to stderr, via xtrace) only with --verbose, so a
