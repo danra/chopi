@@ -47,6 +47,7 @@ summary
 EOF
 assert_nonzero "$st" "a test that dies of an unset variable before its summary fails"
 assert_contains "$out" "no_such_variable: unbound variable" "  -> saying why"
+assert_contains "$out" "stopped before it finished, at: echo" "  -> saying where"
 
 run_test <<'EOF'
 exit 0

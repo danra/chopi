@@ -266,10 +266,15 @@ summary() {
     [ "$fail" -eq 0 ]
 }
 
-# require_finished -- fail a test that stops before it finished; for its EXIT trap. Without it, bash
-# 3.2 exits 0 when, with errexit on, a script that has an EXIT trap dies of an unset variable or of a
-# file it can't source.
-require_finished() { arity 0; [ -n "${finished:-}" ] || exit 1; }
+# require_finished -- fail a test that stops before it finished, saying where; for its EXIT trap.
+# Without it, errexit ends a test without a word, and bash 3.2 even exits 0 when, with errexit on, a
+# script that has an EXIT trap dies of an unset variable or of a file it can't source.
+require_finished() {
+    arity 0
+    [ -z "${finished:-}" ] || return 0
+    echo "the test stopped before it finished, at: $BASH_COMMAND" >&2
+    exit 1
+}
 
 # git >= 2.38 refuses file-protocol submodules by default; allow for test
 export allow_git_file_protocol=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always)
