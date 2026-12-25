@@ -100,7 +100,8 @@ assert_nonzero() {
 # assert_{succeed,fail} [--desc DESC] COMMAND [ARGS...]
 # Run COMMAND in a subshell, saving its output (stderr included) in `out`,
 # and end the test if COMMAND does the opposite of what's expected.
-# assert_fail also leaves its exit status in `st`.
+# assert_fail also leaves its exit status in `st`, and ends the test if COMMAND
+# dies of an unset variable, which would otherwise pass for a refusal.
 assert_succeed() {
     arity_min 1
     local desc=""
@@ -123,6 +124,8 @@ assert_fail() {
     st=0
     out="$("${command_with_args[@]}" 2>&1)" || st=$?
     [ "$st" -ne 0 ] || end_test "${desc:+$desc: }'${command_with_args[*]}' succeeds, should fail"
+    [[ "$out" != *": unbound variable"* ]] \
+        || end_test "${desc:+$desc: }'${command_with_args[*]}' dies of an unset variable"
     [ -z "$desc" ] || ok "$desc"
 }
 
