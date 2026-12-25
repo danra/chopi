@@ -1602,6 +1602,8 @@ assert_absent "$shared_git/hooks/post-checkout" "planting a hook in the shared .
 # `git config` from the linked worktree targets the shared .git/config (no
 # extensions.worktreeConfig here), so it is denied and the file stays byte-identical.
 assert_fail chopi_wt git config core.hooksPath /tmp/evil
+assert_eq "$(cat "$shared_git/config")" "$config_before" \
+                                                   "the shared .git/config cannot be written from the worktree's sandbox"
 
 # An [include]/[includeIf] path= in a pre-existing config could point at any of these;
 # leaving them writable would reopen the hole. All are under the default write-deny.
