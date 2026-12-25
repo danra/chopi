@@ -385,7 +385,7 @@ if [ -n "${ALLOW_REPO:-}" ] && [ -n "$TOKEN" ]; then
         else
             log_path="${log_loc#https://}"; log_path="${log_path#http://}"
             log_host="${log_path%%/*}"
-            storage_re="$(printf '%s\n' "$caddy_cfg" | grep -E 'header_regexp storagehost Host ' | sed -E 's/.*Host //')"
+            storage_re="$(printf '%s\n' "$caddy_cfg" | grep -E 'header_regexp blobhost Host ' | sed -E 's/.*Host //')"
             assert_eq "$(echo logs.example.com | grep -cE "$storage_re")" 0 \
                 "actions: a host the storage lane doesn't serve is told from those it does"
             if printf '%s\n' "$log_host" | grep -qE "$storage_re"; then
