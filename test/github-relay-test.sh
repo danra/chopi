@@ -34,7 +34,7 @@
 #      uploads), a dot-segment traversal cannot carry the credential past the allowlist, and
 #      code search and org Dependabot alerts carry it only when scoped to an owner/* entry
 
-set -uo pipefail
+set -euo pipefail
 
 _test_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
@@ -42,7 +42,7 @@ _test_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # now so an early skip still cleans up (the fuller trap, which also stops the relays, comes after the
 # skip guards).
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 # The test's own run dir, rather than the user's: util.sh derives PROXY_RUN_DIR from CHOPI_RUN_DIR.
 # shellcheck disable=SC2034  # read by util.sh
 CHOPI_RUN_DIR="$TMPDIR"
@@ -60,7 +60,7 @@ command -v gh >/dev/null 2>&1 \
 
 RENDER="$CHOPI_DIR/.internal/github-relays-caddyfile.sh"
 WORK="$(mktemp -d "$TMPDIR/chopi-github-relay-test.XXXXXX")"
-cleanup() { stop_session_proxy; rm -rf "$TMPDIR"; }
+cleanup() { stop_session_proxy; rm -rf "$TMPDIR"; require_finished; }
 trap cleanup EXIT
 
 # The outgoing proxy, which serves beside the relays, gets rules allowing nothing: only the relays
@@ -231,12 +231,12 @@ if [ -n "${ALLOW_REPO:-}" ] && [ -n "$TOKEN" ] && command -v git-lfs >/dev/null 
 
         if git clone -q --branch "$lfs_branch" --single-branch "$git_url/$ALLOW_REPO" "$WORK/lfs-clone" 2>"$WORK/e-lfs-clone" \
            && git -C "$WORK/lfs-clone" lfs pull >/dev/null 2>&1; then
-            fetched="$(cat "$WORK/lfs-clone/data.bin" 2>/dev/null)"
+            fetched="$(cat "$WORK/lfs-clone/data.bin" 2>/dev/null)" || true
             if [ "$fetched" = "$lfs_blob" ]; then
                 ok "git-lfs fetch returned the real blob, not the pointer (relay LFS round-trip works)"
             else
                 bad "git-lfs fetch returned the wrong content (pointer left un-smudged?):"
-                sed 's/^/      /' "$WORK/lfs-clone/data.bin" 2>/dev/null
+                sed 's/^/      /' "$WORK/lfs-clone/data.bin" 2>/dev/null || true
             fi
         else
             bad "git-lfs clone/pull of the pushed branch failed"; sed 's/^/      /' "$WORK/e-lfs-clone"
@@ -273,14 +273,14 @@ api_body() {
     curl -s -D "$hdrs" -o "$body" --unix-socket "$SESSION_GH_SOCK" "${curl_opts_and_url[@]}"
 }
 # link_header HDRS -- the Link header line saved by api_body, CR-stripped; empty if none
-link_header() { local hdrs="$1"; grep -i '^link:' "$hdrs" | tr -d '\r'; }
+link_header() { local hdrs="$1"; { grep -i '^link:' "$hdrs" || true; } | tr -d '\r'; }
 
 # 4a. anonymous API read is driven by gh and no token leaks to a non-allowlisted repo.
 #     torvalds/linux isn't allowlisted, so the relay must wipe gh's placeholder Authorization
 #     and send the request anonymous: GitHub's 60/hr anonymous rate tier (vs 5000/hr
 #     authenticated) makes the x-ratelimit-limit header a "was a token injected?" tell.
 if gh_relay api -i repos/torvalds/linux > "$WORK/gh_pub" 2>"$WORK/gh_pub_err"; then
-    limit="$(grep -i '^x-ratelimit-limit:' "$WORK/gh_pub" | tr -dc '0-9')"
+    limit="$(grep -i '^x-ratelimit-limit:' "$WORK/gh_pub" | tr -dc '0-9')" || true
     if [ -n "$limit" ] && [ "$limit" -le 100 ]; then
         ok "gh api read via relay, no token leaked (torvalds/linux, rate-limit $limit)"
     else
@@ -309,7 +309,7 @@ fi
 # 4d. optional: an allowlisted repo's gh read carries the injected token (authed rate tier proves it)
 if [ -n "${ALLOW_REPO:-}" ] && [ -n "$TOKEN" ]; then
     if gh_relay api -i "repos/$ALLOW_REPO" > "$WORK/gh_auth" 2>"$WORK/gh_auth_err"; then
-        limit="$(grep -i '^x-ratelimit-limit:' "$WORK/gh_auth" | tr -dc '0-9')"
+        limit="$(grep -i '^x-ratelimit-limit:' "$WORK/gh_auth" | tr -dc '0-9')" || true
         if [ -n "$limit" ] && [ "$limit" -gt 100 ]; then
             ok "allowlisted gh api read authenticated ($ALLOW_REPO, rate-limit $limit = token injected)"
         else
@@ -364,7 +364,7 @@ if [ -n "${ALLOW_REPO:-}" ] && [ -n "$TOKEN" ]; then
         assert_contains "$(head -1 "$WORK/h_jobs")" ' 200 ' "actions: a run's absolute jobs_url is served over the socket"
         job_id="$(jq -r '.jobs[0].id // empty' "$WORK/b_jobs" 2>/dev/null)"
         api_body "$WORK/h_log" "$WORK/b_log" "$api_url/repos/$ALLOW_REPO/actions/jobs/$job_id/logs"
-        log_loc="$(grep -i '^location:' "$WORK/h_log" | tr -d '\r' | sed -E 's/^[^:]+:[[:space:]]*//')"
+        log_loc="$(grep -i '^location:' "$WORK/h_log" | tr -d '\r' | sed -E 's/^[^:]+:[[:space:]]*//')" || true
         if [ -z "$log_loc" ]; then
             # logs age out well before the run record does, so an old run is a skip, not a failure
             echo "  note: job $job_id has no log redirect ($(head -1 "$WORK/h_log" | tr -d '\r')) -- skipping the storage follow"
@@ -397,9 +397,9 @@ fi
 #     matched to the allowlist, so they must be served anonymously: 200 for public data, and
 #     never the token.
 api_body "$WORK/h_repo" "$WORK/b_repo" "$api_url/repos/octocat/Hello-World"
-repo_id="$(grep -m1 '"id":' "$WORK/b_repo" | tr -dc '0-9')"
+repo_id="$(grep -m1 '"id":' "$WORK/b_repo" | tr -dc '0-9')" || true
 code="$(api_code -D "$WORK/h_id" "$api_url/repositories/$repo_id")"
-limit="$(grep -i '^x-ratelimit-limit:' "$WORK/h_id" | tr -dc '0-9')"
+limit="$(grep -i '^x-ratelimit-limit:' "$WORK/h_id" | tr -dc '0-9')" || true
 if [ "$code" = "200" ] && [ -n "$limit" ] && [ "$limit" -le 100 ]; then
     ok "id-form URL served anonymously (/repositories/$repo_id -> 200, rate-limit $limit)"
 else
@@ -443,12 +443,12 @@ if [ -n "${ALLOW_REPO:-}" ] && [ -n "$TOKEN" ]; then
     rel_id=""
     for attempt in 1 2 3 4 5; do
         [ "$attempt" -gt 1 ] && sleep 3
-        rel_id="$(gh_relay api "repos/$ALLOW_REPO/releases" -q ".[] | select(.tag_name == \"$rel_tag\") | .id" 2>"$WORK/e4m_list")"
+        rel_id="$(gh_relay api "repos/$ALLOW_REPO/releases" -q ".[] | select(.tag_name == \"$rel_tag\") | .id" 2>"$WORK/e4m_list")" || true
         [ -n "$rel_id" ] && break
     done
     if [ -n "$create_ok" ]; then
         if [ -n "$rel_id" ]; then
-            assets="$(gh_relay api "repos/$ALLOW_REPO/releases/$rel_id" -q '.assets[].name' 2>/dev/null)"
+            assets="$(gh_relay api "repos/$ALLOW_REPO/releases/$rel_id" -q '.assets[].name' 2>/dev/null)" || true
             assert_contains "$assets" "asset.txt" "  -> the uploaded asset is listed on the release"
         else
             bad "created draft release $rel_tag is missing from the releases list even after retries:"; sed 's/^/      /' "$WORK/e4m_list"
