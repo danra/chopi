@@ -276,9 +276,16 @@ gh_relay() { env "${gh_env[@]}" gh "$@"; }
 # curl fills in for gh to test forged Hosts, unclean paths, bogus storage blobs etc.
 api_url="http://api.github.localhost"
 # api_code [curl-opts...] URL -- HTTP code of a request over the API-relay socket
-api_code() { curl -s -o /dev/null -w '%{http_code}' --unix-socket "$SESSION_GH_SOCK" "$@"; }
+api_code() {
+    local curl_opts_and_url=("$@")
+    curl -s -o /dev/null -w '%{http_code}' --unix-socket "$SESSION_GH_SOCK" "${curl_opts_and_url[@]}"
+}
 # api_body HDRS BODY [curl-opts...] URL -- request over the socket, saving headers and body
-api_body() { local hdrs="$1" body="$2"; shift 2; curl -s -D "$hdrs" -o "$body" --unix-socket "$SESSION_GH_SOCK" "$@"; }
+api_body() {
+    local hdrs="$1" body="$2"; shift 2
+    local curl_opts_and_url=("$@")
+    curl -s -D "$hdrs" -o "$body" --unix-socket "$SESSION_GH_SOCK" "${curl_opts_and_url[@]}"
+}
 # link_header HDRS -- the Link header line saved by api_body, CR-stripped; empty if none
 link_header() { local hdrs="$1"; grep -i '^link:' "$hdrs" | tr -d '\r'; }
 

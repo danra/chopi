@@ -61,15 +61,15 @@ trap 'review_on_signal HUP'  HUP
 
 slot_review_target() {
     arity_min 1
-    local slot="$1"; shift    # the rest: the allowed target paths
-    local target
+    local slot="$1"; shift
+    local allowed_targets=("$@") target
 
     target="$(slot_target "$slot")"
     if [ -z "$target" ]; then
         echo "chopi-review: $slot safe write target record is invalid; leaving its patches." >&2
         return 1
     fi
-    if is_item_in_list "$target" "$@"; then
+    if is_item_in_list "$target" "${allowed_targets[@]+"${allowed_targets[@]}"}"; then
         printf '%s' "$target"
         return 0
     fi
@@ -100,9 +100,9 @@ REFUSED_PATHS=()
 collect_refused_patch_paths() {
     arity_min 2
     local target="$1" single_file_target="$2"; shift 2
-    local path
+    local paths=("$@") path
     REFUSED_PATHS=()
-    for path in "$@"; do
+    for path in "${paths[@]+"${paths[@]}"}"; do
         if [ -n "$single_file_target" ]; then
             [ "$path" = "$single_file_target" ] || REFUSED_PATHS+=("$path")
         else
@@ -118,9 +118,9 @@ DIRTY_PATHS=()
 collect_dirty_patch_paths() {
     arity_min 2
     local worktree_root="$1" write_target_prefix_in_worktree="$2"; shift 2
-    local path in_worktree status
+    local paths=("$@") path in_worktree status
     DIRTY_PATHS=()
-    for path in "$@"; do
+    for path in "${paths[@]+"${paths[@]}"}"; do
         in_worktree="${write_target_prefix_in_worktree:+$write_target_prefix_in_worktree/}$path"
         status="$(git -C "$worktree_root" status --porcelain -- "$in_worktree" 2>/dev/null)"
         [ -n "$status" ] && DIRTY_PATHS+=("$path")
@@ -258,14 +258,14 @@ SIMULATED_APPLY_INDEX=""
 simulated_apply() {
     arity_min 3
     local worktree_root="$1" write_target_prefix_in_worktree="$2" patch="$3"; shift 3
-    local index
+    local flags=("$@") index
     SIMULATED_APPLY_INDEX=""
     index="$(mktemp "$TMPDIR/simulated.XXXXXX")" || return 1
     copy_worktree_index "$worktree_root" "$index" || return 1
     SIMULATED_APPLY_INDEX="$index"
     GIT_INDEX_FILE="$index" git -C "$worktree_root" apply --cached \
         ${write_target_prefix_in_worktree:+--directory="$write_target_prefix_in_worktree"} \
-        "$@" "$patch" 2>/dev/null
+        "${flags[@]+"${flags[@]}"}" "$patch" 2>/dev/null
 }
 
 # Try the patch against a copy of the index and print what applying it for real would do: 'nothing'
@@ -364,6 +364,7 @@ show_patch() {
     arity_min 6
     local patch="$1" target="$2" apply_dir="$3" worktree_root="$4" \
           write_target_prefix_in_worktree="$5" workspace="$6"; shift 6
+    local paths=("$@")
 
     local in_worktree=""
     [ -n "$write_target_prefix_in_worktree" ] && in_worktree=" (in git worktree $worktree_root)"
@@ -381,7 +382,7 @@ show_patch() {
     if [ -n "$worktree_root" ]; then
         pretty_patch_diff "$patch" "$worktree_root" "$write_target_prefix_in_worktree" && rendered=1
     else
-        pretty_patch_diff_no_repo "$patch" "$apply_dir" "$@" && rendered=1
+        pretty_patch_diff_no_repo "$patch" "$apply_dir" "${paths[@]+"${paths[@]}"}" && rendered=1
     fi
     # Fallback to render raw diff if git diff rendering failed for some reason
     if [ -z "$rendered" ]; then

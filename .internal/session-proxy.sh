@@ -94,8 +94,9 @@ launch_session_proxy() {
 # usage: prepare_session_proxy_dir FILE...
 prepare_session_proxy_dir() {
     arity_min 1
+    local files=("$@")
     # Listed one per line below, they can hold no newline.
-    reject_newline_path "$@" || return 1
+    reject_newline_path "${files[@]}" || return 1
     if ! { mkdir -p "$CHOPI_RUN_DIR" && make_private_dir "$PROXY_RUN_DIR"; }; then
         echo "chopi: cannot set up the proxy's run dir $PROXY_RUN_DIR" >&2
         return 1
@@ -104,7 +105,7 @@ prepare_session_proxy_dir() {
         || { echo "chopi: could not create a temp dir for the proxy" >&2; return 1; }
     # For every later session to keep its command from changing the files this proxy reads, whatever
     # their links point at by the time it starts (see proxy_config_paths).
-    printf '%s\n' "$@" >"$SESSION_PROXY_DIR/$PROXY_CONFIGS_FILE_NAME" \
+    printf '%s\n' "${files[@]}" >"$SESSION_PROXY_DIR/$PROXY_CONFIGS_FILE_NAME" \
         || { echo "chopi: could not list the proxy's config files in $SESSION_PROXY_DIR" >&2; return 1; }
     SESSION_PROXY_ERR="$TMPDIR/proxy-startup.err"
 }

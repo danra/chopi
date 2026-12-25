@@ -738,11 +738,12 @@ assert_eq "$(opened_with "" 'code "unterminated')" "open <-t> </logs/proxy.log>"
 # ---------------------------------------------------------------------------
 echo "reload banner groups (shared by the sessions whose reloads of a file can't differ)"
 # ---------------------------------------------------------------------------
-# token_source ENV... -- gh_token_source under ENV, with GH_TOKEN and GITHUB_TOKEN unset unless
-# ENV sets them.
+# token_source ENV_VARS... -- gh_token_source under ENV_VARS, with GH_TOKEN and GITHUB_TOKEN unset
+# unless ENV_VARS set them.
 token_source() {
+    local env_vars=("$@")
     # shellcheck disable=SC2016  # expands in the child bash, against the environment under test
-    env -u GH_TOKEN -u GITHUB_TOKEN "$@" \
+    env -u GH_TOKEN -u GITHUB_TOKEN "${env_vars[@]+"${env_vars[@]}"}" \
         bash -c '. "$1/.internal/util.sh"; gh_token_source' _ "$repo"
 }
 assert_eq "$(token_source)" "gh" "no token in the environment: gh's"
@@ -764,8 +765,8 @@ assert_not_eq "$(reload_banner_group /x/network /ws1/network)" "$(reload_banner_
 
 # The definitions of the proxy's functions NAME..., to eval.
 proxy_functions() {
-    local IFS='|'
-    sed -nE "/^($*)\\(\\) \\{\$/,/^\\}\$/p" "$repo/.internal/chopi-proxy.sh"
+    local names=("$@") IFS='|'
+    sed -nE "/^(${names[*]})\\(\\) \\{\$/,/^\\}\$/p" "$repo/.internal/chopi-proxy.sh"
 }
 
 # Load the banner callback without launching the proxy. The extracted callback uses the stub and variables.
@@ -794,12 +795,13 @@ echo "denial banners (one per host, held long enough to read)"
 # The last hold ends with COMMAND.
 # shellcheck disable=SC2034,SC2329  # used by the extracted functions
 banners_of() {
+    local command_with_args=("$@")
     (
         set -euo pipefail
         eval "$(proxy_functions notify_deny to_deny_banners deny_banners take_deny_line notify_reload)"
         notify() { local subtitle="$3" message="$4"; case "$subtitle" in 'connection denied') printf '%s\n' "$message" ;; esac; }
         PARENT_PID=1 LOG=log NETWORK_GROUP=base ADD_NETWORK_GROUP=added DENY_HOLD_SECS=2
-        "$@" 5>&1 >/dev/null | deny_banners
+        "${command_with_args[@]}" 5>&1 >/dev/null | deny_banners
     )
 }
 deny_all() {

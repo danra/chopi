@@ -135,12 +135,13 @@ write_cfg() {
             shift
             echo ". '$repo/config/templates/sandbox.template.sh'"
         fi
+        local lines=("$@")
         cat <<EOF
 CHOPI_SAFEHOUSE_FLAGS=( --add-dirs-ro "$claudebin:$codexbin" )
 CHOPI_EXTRA_ENV=( PATH=/usr/bin:/bin:/usr/sbin:/sbin )
 CHOPI_NETWORK_CONFIG="$network"
 EOF
-        printf '%s\n' "$@"
+        printf '%s\n' "${lines[@]+"${lines[@]}"}"
     } > "$file"
 }
 write_cfg "$cfg"
@@ -209,7 +210,8 @@ chopi_t() { chopi_cfg "$cfg" "$@"; }
 # chopi_in DIR CONF CMD... -- run from DIR under CONF
 chopi_in() {
     local dir="$1" conf="$2"; shift 2
-    ( cd "$dir" && "$repo/bin/chopi" --config "$conf" -- "$@" )
+    local cmd=("$@")
+    ( cd "$dir" && "$repo/bin/chopi" --config "$conf" -- "${cmd[@]}" )
 }
 chopi_claude_in() { local dir="$1" conf="$2"; shift 2; chopi_in "$dir" "$conf" "$claude_shim" "$@"; }
 chopi_claude() { chopi_claude_in "$ws" "$cfg" "$@"; }
@@ -218,7 +220,7 @@ chopi_codex() { chopi_codex_in "$ws" "$cfg" "$@"; }
 # The developer instructions in the Codex shim's argv OUT, decoded from their TOML string.
 codex_instructions() { local out="$1"; printf '%s\n' "$out" | sed -n 's/^developer_instructions=//p' | jq -r .; }
 # chopi_cfg CONF CMD... -- run from the workspace under another config
-chopi_cfg() { chopi_in "$ws" "$@"; }
+chopi_cfg() { local conf="$1"; shift; local cmd=("$@"); chopi_in "$ws" "$conf" "${cmd[@]}"; }
 
 # Run curl INSIDE the sandbox and echo its HTTP status code ("000" when the connection is
 # blocked/refused before any response).
@@ -521,7 +523,8 @@ assert_eq "$(codex_instructions "$out")" "$(codex_developer_instructions "")" \
 # assert_codex_rejects_override WHERE ARGS... -- chopi refuses the developer_instructions override in ARGS
 assert_codex_rejects_override() {
     local where="$1" rc=0 out; shift
-    out="$(chopi_codex "$@" 2>&1)" || rc=$?
+    local args=("$@")
+    out="$(chopi_codex "${args[@]}" 2>&1)" || rc=$?
     assert_nonzero "$rc" "chopi rejects a Codex developer instructions override $where"
     assert_contains "$out" "remove the Codex developer_instructions override" "  -> and the error identifies the override to remove"
 }

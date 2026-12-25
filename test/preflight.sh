@@ -137,11 +137,13 @@ echo "preflight_initial (run dir/workspace overlap)"
 # CHOPI_ALLOW_SELF, for working on chopi itself, has no business relaxing that. The run dir is the
 # run/ chopi keeps inside CHOPI_RUN_DIR: the rest of CHOPI_RUN_DIR, a shared dir such as /tmp, say,
 # is no concern.
-# preflight_under DIR ENV... -- preflight_initial run from DIR, with util.sh sourced under ENV.
+# preflight_under DIR ENV_VARS... -- preflight_initial run from DIR, with util.sh sourced under
+# ENV_VARS.
 preflight_under() {
     local dir="$1"; shift
+    local env_vars=("$@")
     # shellcheck disable=SC2016  # expands in the child bash, against the environment under test
-    (cd "$dir" && env "$@" bash -c \
+    (cd "$dir" && env "${env_vars[@]}" bash -c \
         '. "$1/.internal/util.sh"; . "$1/.internal/preflight.sh"; preflight_initial' _ "$repo" 2>&1)
 }
 work="$(mktemp -d)"; mkdir -p "$work/run/sub" "$work/sub"
@@ -292,11 +294,12 @@ echo "where the sessions' proxies keep their sockets and ports (out of the sandb
 # The ports a session's proxy reports decide which holes chopi opens: a sandboxed command that could
 # rewrite them -- as it can anything under the login TMPDIR -- would aim the session's holes, and
 # HTTP_PROXY, at a local service of its choosing.
-# run_dir ENV... -- the run dir util.sh derives under ENV, with TMPDIR set aside and CHOPI_RUN_DIR
-# unset unless ENV sets it.
+# run_dir ENV_VARS... -- the run dir util.sh derives under ENV_VARS, with TMPDIR set aside and
+# CHOPI_RUN_DIR unset unless ENV_VARS set it.
 run_dir() {
+    local env_vars=("$@")
     # shellcheck disable=SC2016  # expands in the child bash, against the environment under test
-    env -u CHOPI_RUN_DIR TMPDIR=/login-tmp "$@" \
+    env -u CHOPI_RUN_DIR TMPDIR=/login-tmp "${env_vars[@]}" \
         bash -c '. "$1/.internal/util.sh"; echo "$PROXY_RUN_DIR"' _ "$repo"
 }
 assert_eq "$(run_dir HOME=/home)" "/home/.chopi/run" "the run dir is ~/.chopi/run, not under TMPDIR"
@@ -421,9 +424,10 @@ mkdir -p "$lg/chopi/config" "$lg/ws"
 # legacy_check [VAR=VALUE...] -- run preflight_legacy_network_config for the sandbox config
 # /cfg.sh, as if it set each VAR, with chopi's dir in $lg.
 legacy_check() {
+    local assignments=("$@")
     ( unset "${LEGACY_NETWORK_VARS[@]}"
       CHOPI_DIR="$lg/chopi"
-      for assignment; do declare "$assignment"; done
+      for assignment in "${assignments[@]+"${assignments[@]}"}"; do declare "$assignment"; done
       preflight_legacy_network_config /cfg.sh )
 }
 out="$(legacy_check 2>&1)"; st=$?
@@ -596,7 +600,9 @@ unset CHOPI_ALLOW_SELF
 PROXY_CONFIG_DIR="$hl/config"
 # links_check FILE... -- preflight_proxy_config_links on the configs in $hl
 links_check() {
-    CHOPI_DIR="$hl/chopi" PROXY_RUN_DIR="$hl/run" preflight_proxy_config_links "$@"
+    local files=("$@")
+    CHOPI_DIR="$hl/chopi" PROXY_RUN_DIR="$hl/run" \
+        preflight_proxy_config_links "${files[@]+"${files[@]}"}"
 }
 
 out="$(links_check "$hl/config/team/rules.yaml" 2>&1)"; st=$?

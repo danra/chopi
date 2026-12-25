@@ -111,10 +111,11 @@ new_profile() {
     arity_min 2
     local name="$1" writer="$2" file
     shift 2
+    local args=("$@")
     file="$(mktemp "$TMPDIR/$(profile_prefix "$name")XXXXXX")" \
         || { echo "chopi: could not create a temp file for the $name profile" >&2; return 1; }
     file="$(realpath "$file")" || return 1
-    "$writer" "$file" "$@" \
+    "$writer" "$file" "${args[@]+"${args[@]}"}" \
         || { echo "chopi: could not write the $name profile" >&2; return 1; }
     printf '%s' "$file"
 }
@@ -265,8 +266,8 @@ rule() {
 ancestry_rules() {
     arity_min 2
     local action="$1" stop="$2"; shift 2
-    local seen=() start node
-    for start in "$@"; do
+    local starts=("$@") seen=() start node
+    for start in "${starts[@]+"${starts[@]}"}"; do
         node="${start:-/}"
         if [ "${node#/}" = "$node" ]; then
             printf 'BUG: ancestry_rules called with a relative START: %s\n' "$start" >&2
@@ -289,7 +290,9 @@ ancestry_rules() {
 # usage: pin_ancestries STOP [START...]
 pin_ancestries() {
     arity_min 1
-    ancestry_rules 'deny file-write*' "$@"
+    local stop="$1"; shift
+    local starts=("$@")
+    ancestry_rules 'deny file-write*' "$stop" "${starts[@]+"${starts[@]}"}"
 }
 
 # Print dir INNER's path relative to dir OUTER -- nothing when they are the same directory --
@@ -511,8 +514,8 @@ write_proxy_run_dir_profile() {
 # usage: reject_newline_path PATH...
 reject_newline_path() {
     arity_min 1
-    local path
-    for path in "$@"; do
+    local paths=("$@") path
+    for path in "${paths[@]}"; do
         if [[ "$path" == *$'\n'* ]]; then
             printf 'chopi: paths must not contain a newline: %q\n' "$path" >&2
             return 1
@@ -712,10 +715,12 @@ proxy_config_files() {
     arity_min 1
     local _pcf_var="$1" _pcf_listed
     shift
+    local _pcf_files=("$@")
     running_session_configs _pcf_listed || return 1
     # Listed one per line, below.
-    reject_newline_path "$@" "$CHOPI_DIR" || return 1
-    readarray -t "$_pcf_var" < <(printf '%s\n' "$@" "$CHOPI_DIR/config/$DEFAULT_NETWORK_CONFIG" \
+    reject_newline_path "${_pcf_files[@]+"${_pcf_files[@]}"}" "$CHOPI_DIR" || return 1
+    readarray -t "$_pcf_var" < <(printf '%s\n' "${_pcf_files[@]+"${_pcf_files[@]}"}" \
+        "$CHOPI_DIR/config/$DEFAULT_NETWORK_CONFIG" \
         "${_pcf_listed[@]+"${_pcf_listed[@]}"}" | awk '!seen[$0]++')
 }
 
@@ -797,8 +802,9 @@ write_proxy_network_profile() {
 # usage: reload_banner_group FILE KEY...
 reload_banner_group() {
     arity_min 2
-    local hash
-    hash="$(printf '%s\n' "$@" | md5 -q)"
+    local file="$1"; shift
+    local keys=("$@") hash
+    hash="$(printf '%s\n' "$file" "${keys[@]}" | md5 -q)"
     printf 'chopi-proxy-reload-%s' "${hash:0:12}"
 }
 
@@ -887,6 +893,7 @@ make_private_dir() {
 # usage: lead_group COMMAND [ARGS...]
 lead_group() {
     arity_min 1
+    local command_with_args=("$@")
     local pid="" signaled="" early="" status callers_traps
     callers_traps="$(trap -p TERM)"
     # Trapped before COMMAND starts, lest a signal in between kill us and orphan it: one that comes
@@ -895,7 +902,7 @@ lead_group() {
         TERM
     # Job control gives COMMAND a process group of its own, for its helpers to be stopped with it.
     set -m
-    "$@" &
+    "${command_with_args[@]}" &
     pid=$!
     set +m
     [ -z "$early" ] || kill -TERM "$pid" 2>/dev/null || :

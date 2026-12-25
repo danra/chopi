@@ -345,7 +345,8 @@ create_patch_queue() {
 
 clear_retired_slots() {
     arity_min 1
-    local queue_dir="$1"; shift    # the rest: the slots the config names
+    local queue_dir="$1"; shift
+    local config_slots=("$@")
     # An empty queue would glob to the root's own directories, and the removal below is real.
     if [ -z "$queue_dir" ]; then
         printf 'BUG: clear_retired_slots called with an empty queue\n' >&2
@@ -355,7 +356,7 @@ clear_retired_slots() {
     for slot in "$queue_dir"/*/; do
         slot="${slot%/}"
         [ -d "$slot" ] || continue    # a queue with no slots at all, the glob left unexpanded
-        is_item_in_list "$slot" "$@" && continue
+        is_item_in_list "$slot" "${config_slots[@]+"${config_slots[@]}"}" && continue
         collect_pending_patches "$slot"
         if [ "${#PENDING_PATCHES[@]}" -gt 0 ]; then
             stranded+=("$slot")

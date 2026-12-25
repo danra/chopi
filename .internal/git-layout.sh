@@ -333,10 +333,10 @@ collect_layout() {
 print_layout_var() {
     arity_min 1
     local name="$1"; shift
-    if [ "$#" -eq 0 ]; then set -- "(none)"; fi
-    local val
-    for val in "$@"; do
-        printf '           %-35s = %s\n' "$name" "$val"
+    local values=("$@") value
+    if [ "${#values[@]}" -eq 0 ]; then values=("(none)"); fi
+    for value in "${values[@]}"; do
+        printf '           %-35s = %s\n' "$name" "$value"
     done
 }
 

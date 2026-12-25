@@ -38,10 +38,11 @@ _render_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 unset _render_dir
 
 main() {
+    local entries=("$@")
     # The entries' regex alternation, and the owner/* entries' owners: the owners whose every repo
     # is allowlisted, so a code search or org-wide read scoped to one reaches only allowlisted repos.
     local allowlist_regex="" owners_regex="" entry esc re
-    for entry in "$@"; do
+    for entry in "${entries[@]+"${entries[@]}"}"; do
         # The proxy already checks every entry as it reads the network config, and names the file
         # in its error. This check stays because the regex built below is safe only for entries
         # that pass it.

@@ -20,8 +20,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SCRIPT_DIR/util.sh"
 
 main() {
-    local config token auth api_auth
-    config="$("$SCRIPT_DIR/github-relays-caddyfile.sh" "$@")" \
+    local entries=("$@") config token auth api_auth
+    config="$("$SCRIPT_DIR/github-relays-caddyfile.sh" "${entries[@]+"${entries[@]}"}")" \
         || { echo "[$SCRIPT_NAME] error: could not render the GitHub relay config" >&2; exit 1; }
     if [[ "$config" == *@@CHOPI_AUTH@@* ]]; then
         token="$(resolve_gh_token)"

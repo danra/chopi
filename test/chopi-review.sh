@@ -154,20 +154,22 @@ uncolored() {
 }
 esc="$(printf '\033')"
 
-# Review against config CFG, typing ANSWERS... run_review is the same against the suite's own.
+# Review against config CFG, typing GIVEN_ANSWERS... run_review is the same against the suite's own.
 review_with() {
     local cfg="$1"; shift
-    answers "$@" | under_pty "$repo/bin/chopi-review" --config "$cfg"
+    local given_answers=("$@")
+    answers "${given_answers[@]+"${given_answers[@]}"}" | under_pty "$repo/bin/chopi-review" --config "$cfg"
 }
 
 run_review() {
     review_with "$config" "$@"
 }
 
-# Review queue Q alone, against the suite's config, typing ANSWERS...
+# Review queue Q alone, against the suite's config, typing GIVEN_ANSWERS...
 review_queue() {
     local q="$1"; shift
-    answers "$@" | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$q"
+    local given_answers=("$@")
+    answers "${given_answers[@]+"${given_answers[@]}"}" | under_pty "$repo/bin/chopi-review" --config "$config" --queue "$q"
 }
 
 # Move DIR to DEST, leaving a symlink to it in its place

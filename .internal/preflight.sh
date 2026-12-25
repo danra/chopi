@@ -144,7 +144,7 @@ preflight_legacy_network_config() {
 #
 # usage: preflight_proxy_config_links FILE...
 preflight_proxy_config_links() {
-    local file files linked=()
+    local files=("$@") file all_files linked=()
     # -H: PROXY_CONFIG_DIR may be a symlink. find can't descend into a dir it can't read. One it
     # can't search either is passed over, as no session can open a config in it. One it can search
     # but not list is refused: a session can still open a config in it by name, but its files can't
@@ -160,8 +160,8 @@ preflight_proxy_config_links() {
                 || return 1
         fi
     done < <(find -H "$PROXY_CONFIG_DIR" \( -type d -o -type f -links +1 \) -print0 2>/dev/null)
-    proxy_config_files files "$@" "${linked[@]+"${linked[@]}"}" || return 1
-    for file in "${files[@]}"; do
+    proxy_config_files all_files "${files[@]+"${files[@]}"}" "${linked[@]+"${linked[@]}"}" || return 1
+    for file in "${all_files[@]}"; do
         if [[ "$file" == "$PROXY_CONFIG_DIR"/workspaces/*/"$WORKSPACE_SANDBOX_CONFIG" ]]; then
             check_config_file_links "$file" "a repo's own sandbox config" \
                 "the sandboxed command could widen the sandbox of that repo's next sessions" \

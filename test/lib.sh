@@ -159,7 +159,8 @@ assert_rule_order() {
 # make_repo DIR [GIT-INIT-ARG...] -- a repo with an initial commit; extra args go to git init
 make_repo() {
     local dir="$1"; shift
-    git init -q "$@" "$dir"
+    local git_init_args=("$@")
+    git init -q "${git_init_args[@]+"${git_init_args[@]}"}" "$dir"
     git -C "$dir" config user.email t@t.t
     git -C "$dir" config user.name  t
     git -C "$dir" commit -q --allow-empty -m init
