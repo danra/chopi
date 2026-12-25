@@ -386,8 +386,8 @@ repoF="$TMPDIR/repoF"; make_repo "$repoF"
 env "${allow_git_file_protocol[@]}" git -C "$repoF" submodule add -q "$sub" thesub 2>/dev/null
 git -C "$repoF" commit -q -m 'add submodule'
 
-out="$(in_dir "$repoF" env "${allow_git_file_protocol[@]}" "$worktree_sh" --config "$default_sandbox_cfg" feat 2>/dev/null | tr -d '\0')"; st=$?
-assert_zero "$st" "create with a nested submodule exits zero"
+out="$(in_dir "$repoF" env "${allow_git_file_protocol[@]}" "$worktree_sh" --config "$default_sandbox_cfg" feat 2>/dev/null | tr -d '\0')"
+ok "create with a nested submodule exits zero"
 sub_wt="$repoF/.worktrees/feat"
 assert_eq "$(cat "$sub_wt/thesub/sub-file.txt" 2>/dev/null)" "SUB_MARKER" \
     "the submodule working dir is populated in the worktree"

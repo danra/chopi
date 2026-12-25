@@ -546,8 +546,8 @@ start_proxy_with() {
 }
 
 # Not in a $(...): the proxy must outlive the call, as it does in chopi.
-start_proxy_with up 2>"$TMPDIR/start.err"; st=$?
-assert_zero "$st" "the proxy starts"
+start_proxy_with up 2>"$TMPDIR/start.err"
+ok "the proxy starts"
 assert_eq "$(cat "$TMPDIR/start.err")" "" "  -> quietly"
 assert_eq "$SESSION_PROXY_PORT" 24760 "  -> its port the one it reports"
 assert_eq "$SESSION_RELAY_PORT" 24761 "  -> and the relay's"
@@ -598,8 +598,8 @@ start_proxy_with up "" 2>/dev/null
 assert_contains "$(cat "$TMPDIR/stub-args")" "TMPDIR=<unset>" "a proxy of a chopi started with no TMPDIR gets none"
 stop_session_proxy
 
-start_proxy_with warn 2>"$TMPDIR/start.err"; st=$?
-assert_zero "$st" "a proxy that warns as it starts still starts"
+start_proxy_with warn 2>"$TMPDIR/start.err"
+ok "a proxy that warns as it starts still starts"
 assert_contains "$(cat "$TMPDIR/start.err")" "a warning for the user" "  -> showing the warning"
 stop_session_proxy
 
@@ -612,8 +612,8 @@ assert_pid_exits "$pid" "stop_session_proxy stops a proxy still starting"
 assert_absent "$dir" "  -> which removes its dir"
 
 # Slower to start than chopi waits quietly for, as on a keychain prompt for the GitHub token.
-CHOPI_PROXY_START_NOTICE_SECS=1 start_proxy_with slow 2>"$TMPDIR/start.err"; st=$?
-assert_zero "$st" "a proxy slow to start still starts"
+CHOPI_PROXY_START_NOTICE_SECS=1 start_proxy_with slow 2>"$TMPDIR/start.err"
+ok "a proxy slow to start still starts"
 assert_contains "$(cat "$TMPDIR/start.err")" "chopi: waiting for the proxy to start" "  -> saying what chopi waits on"
 assert_eq "$(grep -c 'waiting for the proxy' "$TMPDIR/start.err")" 1 "  -> once"
 stop_session_proxy

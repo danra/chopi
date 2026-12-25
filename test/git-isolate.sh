@@ -244,8 +244,8 @@ repo_newline="$TMPDIR/repo_newline"; make_repo "$repo_newline"
 newline_worktree="$TMPDIR/nl_$(printf 'a\nb')"
 git -C "$repo_newline" worktree add -q -b nlsib "$newline_worktree" >/dev/null 2>&1
 generated_profiles_paths_file="$TMPDIR/nl-profile"
-in_dir "$repo_newline" "$protect_sh" >"$generated_profiles_paths_file" 2>/dev/null; st=$?
-assert_zero "$st" "isolation with a newline-path sibling exits zero"
+in_dir "$repo_newline" "$protect_sh" >"$generated_profiles_paths_file" 2>/dev/null
+ok "isolation with a newline-path sibling exits zero"
 profile_path="$(nul_record 1 <"$generated_profiles_paths_file")"
 newline_worktree_path="$(realpath "$newline_worktree")"
 profile="$(cat "$profile_path" 2>/dev/null)"

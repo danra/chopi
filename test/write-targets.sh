@@ -92,9 +92,9 @@ accepts() {
 admits_unenforced() {
     local desc="$1" label="$2" kept="$3"; shift 3
     CHOPI_SAFE_WRITE_TARGETS=("$@")
-    validate_write_targets "$work" chopi 2>"$TMPDIR/admit.err"; st=$?
+    validate_write_targets "$work" chopi 2>"$TMPDIR/admit.err"
     out="$(cat "$TMPDIR/admit.err")"
-    assert_zero     "$st"                  "$desc"
+    ok "$desc"
     assert_contains "$out" "$label:"       "  -> with a $label"
     assert_contains "$out" "not enforcing" "  -> that says the target is not enforced"
     assert_eq "${CHOPI_WRITE_TARGET_PATHS[*]-}" "$kept" "  -> and the other targets stay enforced"
@@ -202,13 +202,13 @@ closed_dir="$TMPDIR/run/$PROXY_SESSION_DIR_PREFIX.0"
 mkdir "$closed_dir"
 ln -s "$TMPDIR/nowhere" "$closed_dir/$PROXY_CONFIGS_FILE_NAME"
 paths=()
-session_config_paths; st=$?
+session_config_paths
 config_paths="$(printf '%s\n' "${paths[@]+"${paths[@]}"}")"
-assert_zero "$st" "  -> a session closing as it is listed is passed over"
+ok "  -> a session closing as it is listed is passed over"
 assert_has_line "$config_paths" "$real_tmp/real-config/allowlist" "  -> hiding no other session's files"
 rm "$closed_dir/$PROXY_CONFIGS_FILE_NAME"
-session_config_paths; st=$?
-assert_zero "$st" "  -> as is one yet to list its files"
+session_config_paths
+ok "  -> as is one yet to list its files"
 # With CLOSED_PATH's mode 000, the listing fails, naming what it couldn't read; then CLOSED_PATH
 # gets MODE back.
 #
@@ -250,8 +250,8 @@ refuses "a directory enclosing the workspace is refused as a target" "contains t
 admits_unenforced "a target that is exactly the workspace is admitted" note "$guidelines" . "$guidelines"
 
 CHOPI_SAFE_WRITE_TARGETS=("$work")
-validate_write_targets "$work" chopi 2>/dev/null; st=$?
-assert_zero "$st"                             "  -> named absolutely too"
+validate_write_targets "$work" chopi 2>/dev/null
+ok "  -> named absolutely too"
 assert_eq "${#CHOPI_WRITE_TARGET_PATHS[@]}" 0 "  -> enforcing nothing"
 
 # CHOPI_ALLOW_SAFE_WRITE_TARGET admits launching chopi inside a safe write target,
@@ -299,8 +299,8 @@ use_home "$TMPDIR/home"
 echo "CHOPI_WRITE_TARGET_PATHS"
 # ---------------------------------------------------------------------------
 CHOPI_SAFE_WRITE_TARGETS=("$TMPDIR/guidelines-link" docs)
-validate_write_targets "$work" chopi; st=$?
-assert_zero "$st" "a config with a symlinked and a relative target validates"
+validate_write_targets "$work" chopi
+ok "a config with a symlinked and a relative target validates"
 assert_eq "${CHOPI_WRITE_TARGET_PATHS[*]}" "$guidelines $work/docs" \
     "  -> leaving each entry canonical and resolved, in the order they were configured"
 

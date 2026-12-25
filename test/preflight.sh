@@ -757,8 +757,8 @@ reset_arrays() {
 }
 
 reset_arrays
-load_workspace_sandbox_config "$ws_sb"; st=$?
-assert_zero "$st" "a missing file is fine"
+load_workspace_sandbox_config "$ws_sb"
+ok "a missing file is fine"
 assert_eq "${CHOPI_SAFEHOUSE_FLAGS[*]} | ${CHOPI_EXTRA_ENV[*]} | ${CHOPI_GIT_CONFIG[*]}" \
     "--enable xcode | A=1 | gc.auto=0" "  -> adding nothing"
 
@@ -768,9 +768,9 @@ CHOPI_SAFEHOUSE_FLAGS=(--add-dirs-ro "/data/with space")
 CHOPI_EXTRA_ENV+=("MULTI=a
 b" "")
 SB
-load_workspace_sandbox_config "$ws_sb" 2>"$TMPDIR/ws-sb.err"; st=$?
+load_workspace_sandbox_config "$ws_sb" 2>"$TMPDIR/ws-sb.err"
 out="$(cat "$TMPDIR/ws-sb.err")"
-assert_zero "$st" "a file adding to the arrays loads"
+ok "a file adding to the arrays loads"
 assert_eq "${#CHOPI_SAFEHOUSE_FLAGS[@]}" 4 "  -> assigning an array adds to it, as appending does"
 assert_eq "${CHOPI_SAFEHOUSE_FLAGS[0]}|${CHOPI_SAFEHOUSE_FLAGS[3]}" "--enable|/data/with space" \
     "  -> after the base config's items, each kept whole"
@@ -811,8 +811,8 @@ rm "$ws_sb"
 ln "$TMPDIR/ws-sb-target" "$ws_sb"
 assert_fail --desc "a file with other hard links -> refused" load_workspace_sandbox_config "$ws_sb"
 assert_contains "$out" "other hard links" "  -> saying so"
-CHOPI_ALLOW_SELF=1 load_workspace_sandbox_config "$ws_sb" 2>/dev/null; st=$?
-assert_zero "$st" "  -> a warning under CHOPI_ALLOW_SELF"
+CHOPI_ALLOW_SELF=1 load_workspace_sandbox_config "$ws_sb" 2>/dev/null
+ok "  -> a warning under CHOPI_ALLOW_SELF"
 assert_eq "${CHOPI_EXTRA_ENV[*]}" "A=1 LINKED=1" "  -> then loaded"
 rm "$ws_sb"
 

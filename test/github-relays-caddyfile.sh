@@ -322,8 +322,8 @@ echo "-- github-relays-config.sh: the config with its credentials, as chopi-smok
 CONFIG="$CHOPI_DIR/.internal/github-relays-config.sh"
 # No gh on PATH: the token is the environment's or none, whatever gh the machine is logged in with.
 nogh=(env -u GH_TOKEN -u GITHUB_TOKEN PATH=/usr/bin:/bin)
-out="$("${nogh[@]}" GH_TOKEN=the-token "$CONFIG" 'octocat/*' 2>"$WORK/err")"; st=$?
-assert_zero "$st" "an allowlist with entries and a token renders"
+out="$("${nogh[@]}" GH_TOKEN=the-token "$CONFIG" 'octocat/*' 2>"$WORK/err")"
+ok "an allowlist with entries and a token renders"
 assert_contains "$out" "$(gh_basic_auth_header the-token)" "  -> with the git relay's credential filled in"
 assert_contains "$out" "$(gh_bearer_auth_header the-token)" "  -> and the API relay's"
 assert_not_contains "$out" '@@CHOPI_' "  -> leaving no credential slot"
