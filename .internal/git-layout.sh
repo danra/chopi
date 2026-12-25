@@ -331,6 +331,7 @@ collect_layout() {
 # Print one aligned "NAME = VALUE" line per VALUE..., or a "(none)" placeholder
 # when no VALUE follows.
 print_layout_var() {
+    arity_min 1
     local name="$1"; shift
     if [ "$#" -eq 0 ]; then set -- "(none)"; fi
     local val

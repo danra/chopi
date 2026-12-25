@@ -344,6 +344,7 @@ create_patch_queue() {
 }
 
 clear_retired_slots() {
+    arity_min 1
     local queue_dir="$1"; shift    # the rest: the slots the config names
     # An empty queue would glob to the root's own directories, and the removal below is real.
     if [ -z "$queue_dir" ]; then

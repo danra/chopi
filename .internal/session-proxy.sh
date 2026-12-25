@@ -93,6 +93,7 @@ launch_session_proxy() {
 #
 # usage: prepare_session_proxy_dir FILE...
 prepare_session_proxy_dir() {
+    arity_min 1
     # Listed one per line below, they can hold no newline.
     reject_newline_path "$@" || return 1
     if ! { mkdir -p "$CHOPI_RUN_DIR" && make_private_dir "$PROXY_RUN_DIR"; }; then

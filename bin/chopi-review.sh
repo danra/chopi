@@ -60,6 +60,7 @@ trap 'review_on_signal TERM' TERM
 trap 'review_on_signal HUP'  HUP
 
 slot_review_target() {
+    arity_min 1
     local slot="$1"; shift    # the rest: the allowed target paths
     local target
 
@@ -212,6 +213,7 @@ bullets() {
 # Handle a patch that had to be skipped (not user's choice)
 # Prints its subject and reasons why it had to be skipped, and increments the skip count
 forced_skip_patch() {
+    arity_min 1
     local patch="$1"; shift
     pretty_patch_subject "$patch" >&2
     printf '%s\n' "$@" >&2
@@ -221,6 +223,7 @@ forced_skip_patch() {
 # Skip rest of patches when the target isn't ready for them (dirty working tree, in the middle of
 # a git operation, etc.)
 forced_skip_remaining_patches_for_target() {
+    arity_min 1
     local target="$1"; shift
     local patch subjects=()
     for patch in "$@"; do
@@ -313,6 +316,7 @@ pretty_patch_diff() {
 # --no-index implies --exit-code, so a status of 1 is just some diff; higher exit codes mean
 # some failure.
 diff_no_index() {
+    arity_min 1
     local work="$1"; shift
     local status=0
 
@@ -510,6 +514,7 @@ review_patch_in_repo() {
 }
 
 backup_target_paths_no_repo() {
+    arity_min 1
     local target="$1"; shift
     local path
     for path in "$@"; do

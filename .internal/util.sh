@@ -150,6 +150,7 @@ trim_into() {
 #
 # usage: fill_slots TEXT [SLOT VALUE...]
 fill_slots() {
+    arity_min 1
     local text="$1"; shift
     if [ $(($# % 2)) -ne 0 ]; then
         printf 'BUG: fill_slots called with a slot missing its value\n' >&2
@@ -219,6 +220,7 @@ file_has_line() {
 # Is ITEM exactly one of the arguments after it?
 # The list is passed as separate arguments, so items may contain any byte, newlines included.
 is_item_in_list() {
+    arity_min 1
     local item="$1"; shift
     local candidate
     for candidate in "$@"; do
@@ -286,6 +288,7 @@ ancestry_rules() {
 #
 # usage: pin_ancestries STOP [START...]
 pin_ancestries() {
+    arity_min 1
     ancestry_rules 'deny file-write*' "$@"
 }
 
@@ -507,6 +510,7 @@ write_proxy_run_dir_profile() {
 #
 # usage: reject_newline_path PATH...
 reject_newline_path() {
+    arity_min 1
     local path
     for path in "$@"; do
         if [[ "$path" == *$'\n'* ]]; then
@@ -705,6 +709,7 @@ running_session_configs() {
 #
 # usage: proxy_config_files VAR [FILE...]
 proxy_config_files() {
+    arity_min 1
     local _pcf_var="$1" _pcf_listed
     shift
     running_session_configs _pcf_listed || return 1
@@ -791,6 +796,7 @@ write_proxy_network_profile() {
 #
 # usage: reload_banner_group FILE KEY...
 reload_banner_group() {
+    arity_min 2
     local hash
     hash="$(printf '%s\n' "$@" | md5 -q)"
     printf 'chopi-proxy-reload-%s' "${hash:0:12}"
@@ -880,6 +886,7 @@ make_private_dir() {
 #
 # usage: lead_group COMMAND [ARGS...]
 lead_group() {
+    arity_min 1
     local pid="" signaled="" early="" status callers_traps
     callers_traps="$(trap -p TERM)"
     # Trapped before COMMAND starts, lest a signal in between kill us and orphan it: one that comes
