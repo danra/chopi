@@ -97,6 +97,46 @@ assert_nonzero() {
     fi
 }
 
+# assert_{succeed,fail} [--desc DESC] COMMAND [ARGS...]
+# Run COMMAND in a subshell, saving its output (stderr included) in `out`,
+# and end the test if COMMAND does the opposite of what's expected.
+# assert_fail also leaves its exit status in `st`.
+assert_succeed() {
+    arity_min 1
+    local desc=""
+    if [ "$1" = --desc ]; then arity_min 3; desc="$2"; shift 2; fi
+    local command_with_args=("$@")
+    # Not `|| st=$?`, under which newer bash (e.g. 5.3) ignores the `set -e` inside.
+    set +e
+    out="$(set -e; "${command_with_args[@]}" 2>&1)"
+    st=$?
+    set -e
+    [ "$st" -eq 0 ] || end_test "${desc:+$desc: }'${command_with_args[*]}' exits $st, should succeed"
+    [ -z "$desc" ] || ok "$desc"
+}
+
+assert_fail() {
+    arity_min 1
+    local desc=""
+    if [ "$1" = --desc ]; then arity_min 3; desc="$2"; shift 2; fi
+    local command_with_args=("$@")
+    st=0
+    out="$("${command_with_args[@]}" 2>&1)" || st=$?
+    [ "$st" -ne 0 ] || end_test "${desc:+$desc: }'${command_with_args[*]}' succeeds, should fail"
+    [ -z "$desc" ] || ok "$desc"
+}
+
+# end_test FINDING -- for assert_{succeed,fail}: report FINDING, with the line calling them
+# and COMMAND's output, and end the test.
+end_test() {
+    arity 1
+    local finding="$1"
+    # BASH_SOURCE[2] and BASH_LINENO[1] are where assert_{succeed,fail} was called.
+    bad "$finding (${BASH_SOURCE[2]}:${BASH_LINENO[1]})"
+    printf '%s\n' "$out"
+    exit 1
+}
+
 # in_dir DIR COMMAND [ARGS...] -- run COMMAND from DIR
 in_dir() {
     arity_min 2

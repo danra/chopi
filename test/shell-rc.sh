@@ -56,8 +56,6 @@ assert_eq "$(HOME=/h SHELL='' shell_rc_file)"                   ""         "an e
 # ---------------------------------------------------------------------------
 echo "lookup of this chopi clone's PATH line in the rc file"
 # ---------------------------------------------------------------------------
-set +e
-
 file="$(rc_fixture "$CHOPI_PATH_LINE"$'\n')"
 file_has_line "$file" "$CHOPI_PATH_LINE"
 assert_zero "$?" "finds the line"
@@ -67,11 +65,9 @@ file_has_line "$file" "$CHOPI_PATH_LINE"
 assert_zero "$?" "finds an indented line"
 
 file="$(rc_fixture "# $CHOPI_PATH_LINE"$'\n')"
-file_has_line "$file" "$CHOPI_PATH_LINE"
-assert_nonzero "$?" "a commented-out line is not a match"
+assert_fail --desc "a commented-out line is not a match" file_has_line "$file" "$CHOPI_PATH_LINE"
 
-file_has_line "$TMPDIR/absent" "$CHOPI_PATH_LINE"
-assert_nonzero "$?" "a missing file is not a match"
+assert_fail --desc "a missing file is not a match" file_has_line "$TMPDIR/absent" "$CHOPI_PATH_LINE"
 
 
 # ---------------------------------------------------------------------------
@@ -93,14 +89,12 @@ assert_eq "$(rc_bytes "$file")" "$original|" "repeated cycles leave nothing behi
 echo "rc_remove_line (exactness)"
 # ---------------------------------------------------------------------------
 file="$(rc_fixture $'export PATH="/opt/bin:$PATH"\n')"
-rc_remove_line "$file" "$CHOPI_PATH_LINE"
-assert_nonzero "$?" "reports failure when the line is absent"
+assert_fail --desc "reports failure when the line is absent" rc_remove_line "$file" "$CHOPI_PATH_LINE"
 assert_eq "$(cat "$file")" "export PATH=\"/opt/bin:\$PATH\"" "an unrelated PATH edit is untouched"
 
 # A line that contains ours is a different line.
 file="$(rc_fixture "$CHOPI_PATH_LINE"' # chopi'$'\n')"
-rc_remove_line "$file" "$CHOPI_PATH_LINE"
-assert_nonzero "$?" "a superstring line is not removed"
+assert_fail --desc "a superstring line is not removed" rc_remove_line "$file" "$CHOPI_PATH_LINE"
 
 # Indentation is not part of the line, so whatever the lookup finds is what goes.
 file="$(rc_fixture "    $CHOPI_PATH_LINE"$'\n')"

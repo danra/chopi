@@ -21,51 +21,40 @@ run_install() {
     HOME="$fixture_home" "$install_sh" "$@" </dev/null 2>&1
 }
 
-# Captured exit codes below rely on errexit being off.
-set +e
-
 
 # ---------------------------------------------------------------------------
 echo "the help flags print the usage"
 # ---------------------------------------------------------------------------
-out="$(run_install -h)"; st=$?
-assert_zero "$st" "-h exits zero"
+assert_succeed --desc "-h exits zero" run_install -h
 assert_contains "$out" "usage: ./install.sh" "  -> printing the usage"
 
-out="$(run_install --help)"; st=$?
-assert_zero "$st" "--help exits zero"
+assert_succeed --desc "--help exits zero" run_install --help
 assert_contains "$out" "usage: ./install.sh" "  -> printing the usage"
 
 
 # ---------------------------------------------------------------------------
 echo "an unknown option is refused"
 # ---------------------------------------------------------------------------
-out="$(run_install --bogus)"; st=$?
-assert_nonzero "$st" "an unknown option is refused"
+assert_fail --desc "an unknown option is refused" run_install --bogus
 assert_contains "$out" "unknown option: --bogus" "  -> naming it"
 
-out="$(run_install -hh -h)"; st=$?
-assert_nonzero "$st" "an unknown option ahead of -h is refused"
+assert_fail --desc "an unknown option ahead of -h is refused" run_install -hh -h
 assert_contains "$out" "unknown option: -hh" "  -> naming it"
 
-out="$(run_install -h -hh)"; st=$?
-assert_nonzero "$st" "an unknown option behind -h is refused"
+assert_fail --desc "an unknown option behind -h is refused" run_install -h -hh
 assert_contains "$out" "unknown option: -hh" "  -> naming it"
 
 
 # ---------------------------------------------------------------------------
 echo "at most one option is accepted"
 # ---------------------------------------------------------------------------
-out="$(run_install --uninstall --uninstall)"; st=$?
-assert_nonzero "$st" "a repeated --uninstall is refused"
+assert_fail --desc "a repeated --uninstall is refused" run_install --uninstall --uninstall
 assert_contains "$out" "usage: ./install.sh" "  -> printing the usage"
 
-out="$(run_install -h -h)"; st=$?
-assert_nonzero "$st" "a repeated -h is refused"
+assert_fail --desc "a repeated -h is refused" run_install -h -h
 assert_contains "$out" "usage: ./install.sh" "  -> printing the usage"
 
-out="$(run_install --uninstall -h)"; st=$?
-assert_nonzero "$st" "--uninstall together with -h is refused"
+assert_fail --desc "--uninstall together with -h is refused" run_install --uninstall -h
 assert_contains "$out" "usage: ./install.sh" "  -> printing the usage"
 
 

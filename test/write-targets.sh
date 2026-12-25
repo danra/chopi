@@ -43,9 +43,6 @@ mkdir -p "$work/docs"
 guidelines="$TMPDIR/guidelines"
 mkdir -p "$guidelines"
 
-# Captured exit codes below rely on errexit being off.
-set +e
-
 
 # ---------------------------------------------------------------------------
 echo "path_id"
@@ -64,7 +61,7 @@ assert_eq "$(enclosing_git_dir "$work/.git" /)" "$work/.git" "a git dir is answe
 assert_eq "$(enclosing_git_dir "$work/.git/hooks/pre-commit" /)" "$work/.git" \
     "  -> as is a path inside one, whether or not it exists yet"
 
-enclosing_git_dir "$work/README.md" / >/dev/null; st=$?
+assert_fail enclosing_git_dir "$work/README.md" /
 assert_eq "$st" 1 "a path in a repo's worktree is not in a gitdir (or no target could sit inside a repo)"
 
 git init -q --bare "$work/.git/modules/sub"
@@ -72,10 +69,10 @@ assert_eq "$(enclosing_git_dir "$work/.git/modules/sub/hooks" /)" "$work/.git/mo
     "nested git dirs answer with the innermost, which is the one the path is in"
 
 assert_eq "$(enclosing_git_dir "$work/.git/hooks" "$work/.git")" "$work/.git" "the limit is walked too"
-enclosing_git_dir "$work/.git/hooks/pre-commit" "$work/.git/hooks" >/dev/null; st=$?
+assert_fail enclosing_git_dir "$work/.git/hooks/pre-commit" "$work/.git/hooks"
 assert_eq "$st" 1 "  -> and nothing above it is (even when a gitdir is clearly there)"
 
-out="$(enclosing_git_dir "$work/.git/hooks" "$guidelines" 2>&1)"; st=$?
+assert_fail enclosing_git_dir "$work/.git/hooks" "$guidelines"
 assert_eq       "$st" 2       "a path outside the limit is a caller bug"
 assert_contains "$out" "BUG:" "  -> saying so"
 
@@ -86,10 +83,8 @@ echo "validate_write_targets"
 accepts() {
     local desc="$1"; shift
     CHOPI_SAFE_WRITE_TARGETS=("$@")
-    out="$(validate_write_targets "$work" chopi 2>&1)"; st=$?
-    if [ "$st" -eq 0 ] && [ -z "$out" ]; then ok "$desc"; else
-        bad "$desc"; printf '         exit %s, said: %q\n' "$st" "$out"
-    fi
+    assert_succeed validate_write_targets "$work" chopi
+    assert_eq "$out" "" "$desc"
 }
 
 # A target dropped from enforcement: admitted with a warning, the other targets still enforced.
@@ -108,7 +103,7 @@ admits_unenforced() {
 refuses() {
     local desc="$1" reason="$2"; shift 2
     CHOPI_SAFE_WRITE_TARGETS=("$@")
-    out="$(validate_write_targets "$work" chopi 2>&1)"; st=$?
+    assert_fail validate_write_targets "$work" chopi
     if [ "$st" -eq 1 ]; then assert_contains "$out" "$reason" "$desc"; else
         bad "$desc"; printf '         exit %s (want 1)\n' "$st"
     fi
@@ -220,11 +215,9 @@ assert_zero "$st" "  -> as is one yet to list its files"
 # usage: fails_unreadable CLOSED_PATH MODE DESCRIPTION EXPECTED_ERROR
 fails_unreadable() {
     local closed_path="$1" mode="$2" description="$3" expected_error="$4"
-    local out st
     chmod 000 "$closed_path"
-    out="$(session_config_paths 2>&1)"; st=$?
+    assert_fail --desc "$description" session_config_paths
     chmod "$mode" "$closed_path"
-    assert_nonzero "$st" "$description"
     assert_contains "$out" "$expected_error" "     naming it"
 }
 # One that can't be read may name a file in use, so it fails the listing rather than leave it out.
@@ -239,8 +232,7 @@ if [ "$EUID" -ne 0 ]; then
         "could not list the running sessions in '$TMPDIR/run'"
 fi
 rm -r "$closed_dir"
-out="$(overlaps_proxy_config "$work")"; st=$?
-assert_zero "$st" "  -> a path reaching none of them is checked"
+assert_succeed --desc "  -> a path reaching none of them is checked" overlaps_proxy_config "$work"
 assert_eq "$out" "" "  -> printing no config"
 
 # Inside the workspace is allowed: the profile denies writing to the target to enforce review
@@ -331,8 +323,7 @@ create_queue_under_home() {
         '. "$1/.internal/util.sh"; . "$1/.internal/write-targets.sh"; eval "$3"; create_patch_queue "$2"' \
         _ "$repo" "$work" "$setup" 2>&1
 }
-out="$(create_queue_under_home "$TMPDIR/no-home" "" :)"
-assert_nonzero $? "a HOME that does not exist is refused"
+assert_fail --desc "a HOME that does not exist is refused" create_queue_under_home "$TMPDIR/no-home" "" :
 assert_contains "$out" "$TMPDIR/no-home" "  -> naming it"
 assert_absent "$TMPDIR/no-home" "  -> before anything creates it"
 
@@ -347,14 +338,14 @@ parent="$(/bin/realpath "$(dirname "$1")")" || exit 1
 printf '%s/%s\n' "$parent" "$(basename "$1")"
 EOF
 chmod +x "$TMPDIR/gnu-bin/realpath"
-create_queue_under_home "$TMPDIR/no-home" "$TMPDIR/gnu-bin" : >/dev/null
-assert_nonzero $? "a HOME that does not exist is refused under GNU realpath too"
+assert_fail --desc "a HOME that does not exist is refused under GNU realpath too" \
+    create_queue_under_home "$TMPDIR/no-home" "$TMPDIR/gnu-bin" :
 assert_absent "$TMPDIR/no-home" "  -> before anything creates it"
 
 # The root is fixed when the lib is sourced: a HOME that only resolves afterwards, through a
 # symlink, left it spelled uncanonically.
-create_queue_under_home "$TMPDIR/late-home" "" "ln -s '$TMPDIR/fresh-home' '$TMPDIR/late-home'" >/dev/null
-assert_nonzero $? "a HOME resolved only after the lib was sourced is refused"
+assert_fail --desc "a HOME resolved only after the lib was sourced is refused" \
+    create_queue_under_home "$TMPDIR/late-home" "" "ln -s '$TMPDIR/fresh-home' '$TMPDIR/late-home'"
 assert_absent "$TMPDIR/fresh-home/.chopi/patch-queue" "  -> before anything creates the queue"
 rm "$TMPDIR/late-home"
 
@@ -369,8 +360,8 @@ if [ "$case_home" -ef "$TMPDIR/fresh-home" ]; then
 [ -e "$1" ] && printf '%s\n' "$1"
 EOF
     chmod +x "$TMPDIR/case-keeping-bin/realpath"
-    out="$(create_queue_under_home "$case_home" "$TMPDIR/case-keeping-bin" :)"
-    assert_nonzero $? "a HOME spelled in another case on disk is refused"
+    assert_fail --desc "a HOME spelled in another case on disk is refused" \
+        create_queue_under_home "$case_home" "$TMPDIR/case-keeping-bin" :
     assert_contains "$out" "HOME '$case_home'" "  -> naming it"
     assert_absent "$TMPDIR/fresh-home/.chopi/patch-queue" "  -> before anything creates the queue"
 else
@@ -402,13 +393,13 @@ assert_eq "$(create_patch_queue "$TMPDIR/work-link")" "$queue" \
 printf '%s\0' "$TMPDIR/notes" > "$guidelines_slot/TARGET"
 assert_eq "$(slot_target "$guidelines_slot")" "" "a record naming some other path reads as nothing"
 # Nor is it repaired, so it remains untrusted
-out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq       "$st" 1                   "a slot whose record names some other path stops the launch"
 assert_contains "$out" "$guidelines_slot" "  -> naming the slot, which is what there is to settle"
 assert_eq "$(cat "$guidelines_slot/TARGET")" "$TMPDIR/notes" "  -> the record left as it is, not repaired"
 # Missing record is also rejected
 rm -f "$guidelines_slot/TARGET"
-out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq       "$st" 1                   "a slot whose record is gone stops the launch"
 assert_contains "$out" "$guidelines_slot" "  -> naming the slot, which is what there is to delete"
 # After removing the slot altogether, it can be recreated
@@ -424,7 +415,7 @@ mkdir -p "$victim_dir"
 printf '%s\0' "$guidelines" > "$victim_dir/TARGET"
 rm -rf "$guidelines_slot"
 ln -s "$victim_dir" "$guidelines_slot"
-out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq       "$st" 1                   "a slot that is a symlink stops the launch, record and all"
 assert_contains "$out" "$guidelines_slot" "  -> naming the slot, which is what there is to delete"
 
@@ -434,16 +425,16 @@ create_patch_queue "$work" >/dev/null
 
 # The queue's own WORKSPACE record is similarly validated.
 printf '%s\0' "$TMPDIR/notes" > "$queue/WORKSPACE"
-out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq       "$st" 1         "a queue whose record names some other path stops the launch"
 assert_contains "$out" "$queue" "  -> naming the queue"
 
 : > "$queue/WORKSPACE"
-create_patch_queue "$work" >/dev/null 2>&1; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq "$st" 1 "  -> and so does one that reads back as nothing at all"
 
 rm -f "$queue/WORKSPACE"
-out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq       "$st" 1         "a queue whose record is gone stops the launch too"
 assert_contains "$out" "$queue" "  -> naming the queue"
 
@@ -457,14 +448,14 @@ assert_eq "$(queue_workspace "$queue")" "$work" "  -> naming this workspace"
 victim="$TMPDIR/victim"
 rm -f "$queue/WORKSPACE"
 ln -s "$victim" "$queue/WORKSPACE"
-out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq       "$st" 1                     "a record that is a symlink stops the launch"
 assert_absent   "$victim"                   "  -> with nothing written where it pointed"
 assert_contains "$out" "not a regular file" "  -> named for what it is, not read as corrupted"
 rm -f "$queue/WORKSPACE"
 
 mkdir "$queue/WORKSPACE"
-create_patch_queue "$work" >/dev/null 2>&1; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq "$st" 1 "  -> as does one that is a directory"
 
 # Restore to normal for following tests
@@ -477,7 +468,7 @@ mkdir -p "$elsewhere"
 linked_queue="$elsewhere/$(path_id "$work")"
 mv "$CHOPI_PATCH_QUEUE_ROOT" "$TMPDIR/real-root"
 ln -s "$elsewhere" "$CHOPI_PATCH_QUEUE_ROOT"
-out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq       "$st" 1                          "a patch queue root that is a symlink stops the launch"
 assert_contains "$out" "$CHOPI_PATCH_QUEUE_ROOT" "  -> naming it"
 assert_absent   "$linked_queue"                  "  -> with no queue made through it"
@@ -487,7 +478,7 @@ mv "$TMPDIR/real-root" "$CHOPI_PATCH_QUEUE_ROOT"
 # And also in its parent dir ~/.chopi
 mv "$HOME/.chopi" "$TMPDIR/real-chopi"
 ln -s "$TMPDIR/real-chopi" "$HOME/.chopi"
-out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq       "$st" 1               "  -> as does one at the dir above it, which chopi makes too"
 assert_contains "$out" "$HOME/.chopi" "  -> naming the node that is the link, not just the root"
 rm -f "$HOME/.chopi"
@@ -509,7 +500,7 @@ if [ "$(upper_case_name "$HOME/.chopi")" -ef "$HOME/.chopi" ]; then
     for node in "$CHOPI_PATCH_QUEUE_ROOT" "$HOME/.chopi" "$queue" "$guidelines_slot"; do
         upper="$(upper_case_name "$node")"
         rename_case "$node" "$upper"
-        out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+        assert_fail create_patch_queue "$work"
         assert_eq       "$st" 1         "a patch queue dir spelled '${upper##*/}' on disk stops the launch"
         assert_contains "$out" "$upper" "  -> naming it as spelled on disk"
         rename_case "$upper" "$node"
@@ -536,7 +527,7 @@ printf 'x\n' > "$notes_slot/stranded.patch"
 # Drop a safe target
 CHOPI_SAFE_WRITE_TARGETS=("$guidelines")
 validate_write_targets "$work" chopi
-out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq "$st" 1 "a slot still holding patches of dropped targets stops the launch rather than losing them"
 assert_present "$notes_slot/stranded.patch" "  -> the patch left where it is"
 assert_contains "$out" "$notes_slot"   "  -> the slot named, which is what there is to delete"
@@ -544,8 +535,8 @@ assert_contains "$out" "$TMPDIR/notes" "  -> and the target it was proposed for,
 # Restore it along with a couple more
 CHOPI_SAFE_WRITE_TARGETS=("$guidelines" "$TMPDIR/notes" "$work/docs" "$work/CLAUDE.md")
 validate_write_targets "$work" chopi
-queue="$(create_patch_queue "$work")"; st=$?
-assert_zero "$st" "putting the target back in the config lets the launch through"
+assert_succeed --desc "putting the target back in the config lets the launch through" create_patch_queue "$work"
+queue="$out"
 assert_present "$notes_slot/stranded.patch" "  -> with what was queued for it still there"
 rm -f "$notes_slot/stranded.patch"
 
@@ -553,7 +544,7 @@ rm -f "$notes_slot/stranded.patch"
 printf 'x\n' > "$notes_slot/two"$'\n'"lines.patch"
 CHOPI_SAFE_WRITE_TARGETS=("$guidelines" "$work/docs" "$work/CLAUDE.md")
 validate_write_targets "$work" chopi
-out="$(create_patch_queue "$work" 2>&1 >/dev/null)"; st=$?
+assert_fail create_patch_queue "$work"
 assert_eq "$st" 1 "a slot holding only a patch whose name holds a newline strands it too"
 assert_present "$notes_slot/two"$'\n'"lines.patch" "  -> the patch left where it is"
 assert_contains "$out" "1 patch(es)" "  -> and counted in what the message reports"

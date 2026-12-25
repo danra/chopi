@@ -30,9 +30,6 @@ harden_in_err() {
     (cd "$dir" && { "$protect_sh" "$@" >/dev/null; } 2>&1)
 }
 
-# Captured exit codes below rely on errexit being off.
-set +e
-
 
 # ---------------------------------------------------------------------------
 echo "the main worktree's hardening profile (a standard run from a repo root)"
@@ -45,8 +42,8 @@ gitdir="$(realpath "$main_repo/.git")"
 sib="$root/.worktrees/sib"
 git -C "$main_repo" worktree add -q -b sib "$sib"
 
-profile_path="$(harden_in "$main_repo")"; st=$?
-assert_zero "$st" "hardening the main worktree exits zero"
+assert_succeed --desc "hardening the main worktree exits zero" harden_in "$main_repo"
+profile_path="$out"
 assert_present "$profile_path" "the emitted path is a profile file that exists"
 profile="$(cat "$profile_path" 2>/dev/null)"
 
@@ -97,8 +94,8 @@ feat="$root/.worktrees/feat"
 git -C "$main_repo" worktree add -q -b feat "$feat"
 admin="$gitdir/worktrees/feat"
 
-profile_path="$(harden_in "$main_repo" "$feat")"; st=$?
-assert_zero "$st" "hardening a linked worktree via DIR exits zero"
+assert_succeed --desc "hardening a linked worktree via DIR exits zero" harden_in "$main_repo" "$feat"
+profile_path="$out"
 profile="$(cat "$profile_path" 2>/dev/null)"
 
 assert_contains "$profile" '(deny file-write* (subpath "'"$gitdir"'"))'                           "profile denies writing the shared git dir by default"
@@ -116,8 +113,8 @@ assert_contains "$profile" '(deny file-read* file-write* (literal "'"$profile_pa
 assert_contains "$profile" '(deny file-write* (literal "'"$feat"'"))'                             "the linked worktree's own node is pinned against rename and delete"
 
 # Running WITHOUT the DIR argument from inside the linked worktree hardens the same way.
-profile_path="$(harden_in "$feat")"; st=$?
-assert_zero "$st" "a bare run from inside a linked worktree exits zero"
+assert_succeed --desc "a bare run from inside a linked worktree exits zero" harden_in "$feat"
+profile_path="$out"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains "$profile" '(allow file-write* (subpath "'"$admin/refs"'"))'                      "  -> its per-worktree refs are re-allowed"
 assert_contains "$profile" '(deny file-write* (literal "'"$admin/config.worktree"'"))'            "  -> and its config.worktree stays pinned"
@@ -140,8 +137,8 @@ sub_gitdir="$(realpath "$(git -C "$submod" rev-parse --absolute-git-dir)")"
 
 # A standard run from the main worktree: the submodule's gitdir gets the full hole set, its
 # exec surface stays read-only.
-profile_path="$(harden_in "$repo_with_submod")"; st=$?
-assert_zero "$st" "main-worktree hardening with a submodule exits zero"
+assert_succeed --desc "main-worktree hardening with a submodule exits zero" harden_in "$repo_with_submod"
+profile_path="$out"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains "$profile" '(allow file-write* (subpath "'"$sub_gitdir/objects"'"))'  "the submodule's object database is re-allowed"
 assert_contains "$profile" '(allow file-write* (prefix "'"$sub_gitdir/index"'"))'     "  -> and its index"
@@ -166,8 +163,8 @@ for a in "\$@"; do [ "\$a" = "$sub_main_worktree" ] && exit 1; done
 exec "$real_rp" "\$@"
 EOF
 chmod +x "$shimdir/realpath"
-out="$(PATH="$shimdir:$PATH" harden_in_err "$repo_with_submod")"; st=$?
-assert_nonzero "$st" "a submodule resolution failure aborts the run"
+PATH="$shimdir:$PATH" \
+    assert_fail --desc "a submodule resolution failure aborts the run" harden_in_err "$repo_with_submod"
 assert_contains "$out" "could not resolve submodule" "  -> with the loud per-submodule error"
 assert_contains "$out" "thesub"                      "  -> naming the submodule"
 
@@ -176,8 +173,8 @@ assert_contains "$out" "thesub"                      "  -> naming the submodule"
 # checkout), so a worktree can hold POPULATED submodules without it. Skipping them would
 # leave each submodule's .git pointer writable in the writable tree.
 rm "$repo_with_submod/.gitmodules"
-profile_path="$(harden_in "$repo_with_submod")"; st=$?
-assert_zero "$st" "hardening without a checked-out .gitmodules exits zero"
+assert_succeed --desc "hardening without a checked-out .gitmodules exits zero" harden_in "$repo_with_submod"
+profile_path="$out"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains "$profile" '(deny file-write* (literal "'"$sub_main_worktree/.git"'"))'  "the populated submodule is still locked down"
 assert_contains "$profile" '(deny file-write* (subpath "'"$sub_gitdir/hooks"'"))' "  -> including its gitdir's hooks"
@@ -206,11 +203,10 @@ printf '%s\n' "$nested/.git"      > "$nadm/gitdir"
 forged_common="$(realpath "$(git -C "$nested" rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null || echo NONE)"
 forged_gitdir="$(realpath "$(git -C "$nested" rev-parse --absolute-git-dir 2>/dev/null)" 2>/dev/null || echo NONE)"
 assert_eq "$forged_common" "$gitdir"                          "forge sanity: its common dir resolves to the real shared .git"
-is_path_within "$forged_gitdir" "$gitdir/worktrees"
-assert_nonzero "$?" "forge sanity: its admin dir escapes .git/worktrees ($forged_gitdir)"
-out="$(harden_in_err "$main_repo" "$nested")"; st=$?
-assert_contains "$out" "must be a linked worktree's admin dir under" "the escaping admin dir is refused"
-assert_nonzero "$st" "  -> and exits non-zero"
+assert_fail --desc "forge sanity: its admin dir escapes .git/worktrees ($forged_gitdir)" \
+    is_path_within "$forged_gitdir" "$gitdir/worktrees"
+assert_fail --desc "the escaping admin dir is refused" harden_in_err "$main_repo" "$nested"
+assert_contains "$out" "must be a linked worktree's admin dir under" "  -> saying why"
 rm -rf "$host"
 
 
@@ -247,8 +243,8 @@ echo "submodules: a submodule ROOT hardens as the main worktree of its own repo"
 # module gitdir as the shared, hardened git dir.
 got_cw="$(git -C "$submod" config --get core.worktree)"
 if [ -n "$got_cw" ]; then ok "fixture sanity: the submodule's core.worktree is set ($got_cw)"; else bad "fixture sanity: expected core.worktree in the submodule gitdir config"; fi
-profile_path="$(harden_in "$submod")"; st=$?
-assert_zero "$st" "hardening a submodule root exits zero"
+assert_succeed --desc "hardening a submodule root exits zero" harden_in "$submod"
+profile_path="$out"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains "$profile" '(deny file-write* (subpath "'"$sub_gitdir"'"))'                      "the module gitdir is write-denied by default"
 assert_contains "$profile" '(allow file-write* (subpath "'"$sub_gitdir/objects"'"))'             "  -> with its object database re-allowed"
@@ -268,8 +264,8 @@ make_repo "$sgd_root" --separate-git-dir "$sgd_git"
 sgd_root_real="$(realpath "$sgd_root")"
 sgd_git_real="$(realpath "$sgd_git")"
 
-profile_path="$(harden_in "$sgd_root")"; st=$?
-assert_zero "$st" "hardening a separate-git-dir root exits zero"
+assert_succeed --desc "hardening a separate-git-dir root exits zero" harden_in "$sgd_root"
+profile_path="$out"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains "$profile" '(deny file-write* (subpath "'"$sgd_git_real"'"))'          "the detached gitdir is write-denied by default"
 assert_contains "$profile" '(allow file-write* (subpath "'"$sgd_git_real/objects"'"))' "  -> with its object database re-allowed"
@@ -285,8 +281,9 @@ assert_contains "$profile" '(deny file-write* (subpath "'"$sgd_git_real/hooks"'"
 sgd_worktree="$TMPDIR/sgd_worktree"
 git -C "$sgd_root" worktree add -q -b sgd_feat "$sgd_worktree" >/dev/null 2>&1
 sgd_admin="$sgd_git_real/worktrees/sgd_worktree"
-profile_path="$(harden_in "$sgd_worktree")"; st=$?
-assert_zero    "$st" "hardening a linked worktree of a separate-git-dir repo exits zero"
+assert_succeed --desc "hardening a linked worktree of a separate-git-dir repo exits zero" \
+    harden_in "$sgd_worktree"
+profile_path="$out"
 assert_present "$profile_path" "  -> and a profile is built"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains "$profile" '(deny file-write* (subpath "'"$sgd_git_real"'"))'               "  -> the detached gitdir is write-denied by default"

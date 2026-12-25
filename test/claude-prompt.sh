@@ -50,8 +50,6 @@ assert_not_contains "$listed" "No safe write targets" "  -> in place of the none
 # ---------------------------------------------------------------------------
 echo "claude_argv_with_chopi_prompt"
 # ---------------------------------------------------------------------------
-set +e
-
 claude_argv_with_chopi_prompt /wd "" claude -p hi
 assert_eq "${CLAUDE_ARGV_WITH_CHOPI_PROMPT[0]}" claude "keeps the command first"
 assert_eq "${CLAUDE_ARGV_WITH_CHOPI_PROMPT[1]}" --append-system-prompt-file "inserts the flag before everything else"
@@ -119,7 +117,7 @@ assert_eq "$(prompt_text)" "from a file"$'\n\n'"$chopi_claude_prompt" "the = spe
 merged="$( cd / && claude_argv_with_chopi_prompt "$TMPDIR" "" claude --append-system-prompt-file "$user_filename" && prompt_file )"
 assert_eq "$(cat "$merged")" "from a file"$'\n\n'"$chopi_claude_prompt" "a relative file path resolves against the run dir, not chopi's cwd"
 
-out="$(claude_argv_with_chopi_prompt /wd "" claude --append-system-prompt-file "$TMPDIR/absent" 2>&1)"; st=$?
+assert_fail claude_argv_with_chopi_prompt /wd "" claude --append-system-prompt-file "$TMPDIR/absent"
 assert_eq "$st" 1 "an unreadable prompt file is an error, not a silently dropped flag"
 assert_contains "$out" "cannot read" "  -> and says so"
 

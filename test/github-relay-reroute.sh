@@ -2,7 +2,7 @@
 #
 # test/github-relay-reroute.sh -- unit tests for chopi's GitHub->relay git-routing helpers
 
-set -uo pipefail
+set -euo pipefail
 
 _test_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$_test_dir/../.internal/util.sh"
@@ -68,15 +68,13 @@ echo "-- ineffective against a competing global https->ssh rewrite --"
 ssh_global="$WORK/ssh-global"
 printf '[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n' > "$ssh_global"
 export GIT_CONFIG_GLOBAL="$ssh_global"
-reroute_in "$repo"; rc=$?
-assert_nonzero "$rc" "a global rewrite that wins the tie is detected (the wrapper would refuse)"
+assert_fail --desc "a global rewrite that wins the tie is detected (the wrapper would refuse)" reroute_in "$repo"
 
 echo "-- a competing rewrite in the run dir's LOCAL config is detected too --"
 local_repo="$WORK/local-repo"; make_repo "$local_repo" >/dev/null 2>&1
 git -C "$local_repo" config url."git@github.com:".insteadOf https://github.com/
 export GIT_CONFIG_GLOBAL="$empty"
-reroute_in "$local_repo"; rc=$?
-assert_nonzero "$rc" "a local insteadOf that wins the tie is detected"
+assert_fail --desc "a local insteadOf that wins the tie is detected" reroute_in "$local_repo"
 
 echo "-- an unrelated (non-github) rewrite does not trip the check --"
 gl_global="$WORK/gl-global"

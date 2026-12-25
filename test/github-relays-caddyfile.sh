@@ -4,7 +4,7 @@
 #
 # Assert the generated Caddyfile structure and that the path matchers accept/reject the right paths.
 
-set -uo pipefail
+set -euo pipefail
 
 _test_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$_test_dir/../.internal/util.sh"
@@ -314,9 +314,9 @@ assert_not_contains "$repo_only" '@api_code_search' "owner/repo entries alone: n
 assert_not_contains "$repo_only" '@api_org_alerts'  "owner/repo entries alone: no org alerts route"
 
 echo "-- invalid entries are rejected (fail closed, non-zero exit) --"
-"$RENDER" 'no-slash-here' >/dev/null 2>&1; assert_nonzero "$?" "entry without owner/repo rejected"
-"$RENDER" 'own er/repo'   >/dev/null 2>"$WORK/err"; assert_nonzero "$?" "entry with illegal char rejected"
-assert_contains "$(cat "$WORK/err")" 'using only A-Za-z0-9._-' "  -> naming the allowed characters"
+assert_fail --desc "entry without owner/repo rejected" "$RENDER" 'no-slash-here'
+assert_fail --desc "entry with illegal char rejected" "$RENDER" 'own er/repo'
+assert_contains "$out" 'using only A-Za-z0-9._-' "  -> naming the allowed characters"
 
 echo "-- github-relays-config.sh: the config with its credentials, as chopi-smokescreen runs it --"
 CONFIG="$CHOPI_DIR/.internal/github-relays-config.sh"
@@ -336,12 +336,10 @@ assert_nonzero "$st" "an allowlist with entries and no token is refused"
 assert_eq "$out" "" "  -> printing no config"
 assert_contains "$(cat "$WORK/err")" "no GitHub token is set" "  -> saying why"
 
-out="$("${nogh[@]}" "$CONFIG" 2>"$WORK/err")"; st=$?
-assert_zero "$st" "an empty allowlist renders with no token"
-assert_contains "$(cat "$WORK/err")" "the GitHub allowlist is empty" "  -> noting what that leaves"
+assert_succeed --desc "an empty allowlist renders with no token" "${nogh[@]}" "$CONFIG"
+assert_contains "$out" "the GitHub allowlist is empty" "  -> noting what that leaves"
 
-"${nogh[@]}" GH_TOKEN=t "$CONFIG" no-slash-here >/dev/null 2>"$WORK/err"; st=$?
-assert_nonzero "$st" "an invalid allowlist is refused"
-assert_contains "$(cat "$WORK/err")" "could not render" "  -> saying so"
+assert_fail --desc "an invalid allowlist is refused" "${nogh[@]}" GH_TOKEN=t "$CONFIG" no-slash-here
+assert_contains "$out" "could not render" "  -> saying so"
 
 summary

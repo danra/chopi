@@ -179,18 +179,15 @@ link_aside() { arity 2; local dir="$1" dest="$2"; mv "$dir" "$dest"; ln -s "$des
 target_log()  { arity 0; git -C "$target" log --format='%s' -1; }
 target_num_commits(){ arity 0; git -C "$target" rev-list --count HEAD; }
 
-# Captured exit codes below rely on errexit being off.
-set +e
-
 
 # ---------------------------------------------------------------------------
 echo "top-level refusals"
 # ---------------------------------------------------------------------------
-out="$(CHOPI_DIR="$repo" HOME="$home" "$repo/bin/chopi-review" --config "$config" 2>&1)"; st=$?
+CHOPI_DIR="$repo" HOME="$home" assert_fail "$repo/bin/chopi-review" --config "$config"
 assert_eq       "$st" 1              "inside the sandbox it refuses"
 assert_contains "$out" "on the host" "  -> pointing at the side of the sandbox that can apply a change"
 
-out="$(with_test_env "$repo/bin/chopi-review" --config "$config" < /dev/null 2>&1)"; st=$?
+assert_fail with_test_env "$repo/bin/chopi-review" --config "$config" < /dev/null
 assert_eq       "$st" 1              "without a terminal it refuses"
 assert_contains "$out" "interactive" "  -> saying why"
 

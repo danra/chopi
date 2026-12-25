@@ -67,34 +67,30 @@ assert_patch_produces_draft() {
     assert_zero "$st" "  -> leaving the file as drafted"
 }
 
-# Captured exit codes below rely on errexit being off.
-set +e
-
 
 # ---------------------------------------------------------------------------
 echo "usage and preconditions"
 # ---------------------------------------------------------------------------
-out="$(run --help)"; st=$?
-assert_zero "$st"                    "--help succeeds"
+assert_succeed --desc "--help succeeds" run --help
 assert_contains "$out" "usage:"      "  -> printing the usage"
 run -h >/dev/null; st=$?
 assert_zero "$st"                    "  -> -h the same"
 
-out="$(env -u CHOPI_PATCH_QUEUE "$queue_patch" -s 'x' "$guidelines/Guidelines.md" "$TMPDIR/whatever" 2>&1)"; st=$?
+assert_fail env -u CHOPI_PATCH_QUEUE "$queue_patch" -s 'x' "$guidelines/Guidelines.md" "$TMPDIR/whatever"
 assert_eq "$st" 1                                      "without CHOPI_PATCH_QUEUE there is nothing to queue into"
 assert_contains "$out" "CHOPI_PATCH_QUEUE is not set"  "  -> naming the missing variable"
 
-out="$(run "$guidelines/Guidelines.md" "$TMPDIR/whatever" 2>&1)"; st=$?
+assert_fail run "$guidelines/Guidelines.md" "$TMPDIR/whatever"
 assert_eq "$st" 1                              "a subject is required"
 assert_contains "$out" "subject is required"   "  -> and asked for"
 
-out="$(run -s 'x' "$guidelines/Guidelines.md" 2>&1)"; st=$?
+assert_fail run -s 'x' "$guidelines/Guidelines.md"
 assert_eq "$st" 1                            "FILE alone is not enough"
 assert_contains "$out" "expected FILE and DRAFT" "  -> the usage error says what is missing"
 
-run -s >/dev/null 2>&1; st=$?
+assert_fail run -s
 assert_eq "$st" 1                       "-s with no value is refused"
-out="$(run --frobnicate 2>&1)"; st=$?
+assert_fail run --frobnicate
 assert_eq "$st" 1                       "an unknown option is refused"
 assert_contains "$out" "unknown option" "  -> and named"
 
@@ -105,10 +101,9 @@ echo "queueing a change to a file under a directory target"
 draft="$TMPDIR/draft"
 cp "$guidelines/Guidelines.md" "$draft"
 printf 'Greet warmly.\n' >> "$draft"
-out="$(run -s 'Add a greeting rule' -m 'Warm greetings improve morale.' \
-    "$guidelines/Guidelines.md" "$draft" 2>&1)"; st=$?
+assert_succeed --desc "a changed draft queues" \
+    run -s 'Add a greeting rule' -m 'Warm greetings improve morale.' "$guidelines/Guidelines.md" "$draft"
 patch="$guidelines_slot/add-a-greeting-rule.patch"
-assert_zero "$st"                  "a changed draft queues"
 assert_present "$patch"            "  -> as a patch named after its subject, in the target's slot"
 assert_contains "$out" "$patch"    "  -> named in the output, so it can be withdrawn"
 
@@ -190,7 +185,7 @@ patch="$claude_slot/note-the-tests.patch"
 assert_present "$patch" "  -> into that target's slot"
 assert_contains "$(cat "$patch")" '+++ b/CLAUDE.md' "  -> patching the file by its basename"
 
-out="$(run -s 'Sibling' "$work/other.md" "$TMPDIR/draft-claude" 2>&1)"; st=$?
+assert_fail run -s 'Sibling' "$work/other.md" "$TMPDIR/draft-claude"
 assert_eq "$st" 1 "a sibling of a single-file target is not covered by it"
 assert_contains "$out" "no safe write target covers" "  -> and is refused"
 
@@ -206,38 +201,38 @@ assert_contains "$(cat "$guidelines_slot/via-symlink.patch")" '+++ b/Guidelines.
 # ---------------------------------------------------------------------------
 echo "refusals"
 # ---------------------------------------------------------------------------
-out="$(run -s 'x' "$guidelines" "$TMPDIR/draft" 2>&1)"; st=$?
+assert_fail run -s 'x' "$guidelines" "$TMPDIR/draft"
 assert_eq "$st" 1                        "a directory is not a file to change"
 assert_contains "$out" "is a directory"  "  -> and is named as one"
 
-out="$(run -s 'x' "$TMPDIR/elsewhere.md" "$TMPDIR/draft" 2>&1)"; st=$?
+assert_fail run -s 'x' "$TMPDIR/elsewhere.md" "$TMPDIR/draft"
 assert_eq "$st" 1                                    "a file no target covers is refused"
 assert_contains "$out" "no safe write target covers" "  -> saying so"
 
 cp "$guidelines/Guidelines.md" "$TMPDIR/draft-same"
-out="$(run -s 'x' "$guidelines/Guidelines.md" "$TMPDIR/draft-same" 2>&1)"; st=$?
+assert_fail run -s 'x' "$guidelines/Guidelines.md" "$TMPDIR/draft-same"
 assert_eq "$st" 1                           "a draft identical to the file has nothing to propose"
 assert_contains "$out" "nothing to queue"   "  -> and queues nothing"
 
-out="$(run -s 'x' "$knowledge/.git/config" "$TMPDIR/draft" 2>&1)"; st=$?
+assert_fail run -s 'x' "$knowledge/.git/config" "$TMPDIR/draft"
 assert_eq "$st" 1                         "git internals under a target are refused"
 assert_contains "$out" "git internals"    "  -> with the reason"
 assert_absent "$knowledge_slot/x.patch"   "  -> and no patch queued"
 
-out="$(run -s 'x' "$guidelines/absent/../Guidelines.md" "$TMPDIR/draft" 2>&1)"; st=$?
+assert_fail run -s 'x' "$guidelines/absent/../Guidelines.md" "$TMPDIR/draft"
 assert_eq "$st" 1                       "a '..' component past where the path exists cannot resolve"
 assert_contains "$out" "cannot resolve" "  -> and is refused"
 
 printf 'outside\n' > "$TMPDIR/outside.md"
 ln -s "$TMPDIR/outside.md" "$guidelines/outward.md"
-out="$(run -s 'x' "$guidelines/outward.md" "$TMPDIR/draft" 2>&1)"; st=$?
+assert_fail run -s 'x' "$guidelines/outward.md" "$TMPDIR/draft"
 assert_eq "$st" 1                                    "a symlink inside a target that points out of it is not covered"
 assert_contains "$out" "no safe write target covers" "  -> and is refused"
 
 # The same link dangling: it stats as missing, so resolving it would yield the link's own
 # path, inside the target, rather than where it points, outside.
 ln -s "$TMPDIR/gone.md" "$guidelines/dangling.md"
-out="$(run -s 'x' "$guidelines/dangling.md" "$TMPDIR/draft" 2>&1)"; st=$?
+assert_fail run -s 'x' "$guidelines/dangling.md" "$TMPDIR/draft"
 assert_eq "$st" 1                          "a dangling symlink cannot resolve"
 assert_contains "$out" "broken symlink"    "  -> and is refused"
 assert_absent "$guidelines_slot/x.patch"   "  -> and no patch queued"
@@ -246,11 +241,11 @@ assert_absent "$guidelines_slot/x.patch"   "  -> and no patch queued"
 # dangling one gets ENOENT.
 ln -s loop-b.md "$guidelines/loop-a.md"
 ln -s loop-a.md "$guidelines/loop-b.md"
-out="$(run -s 'x' "$guidelines/loop-a.md" "$TMPDIR/draft" 2>&1)"; st=$?
+assert_fail run -s 'x' "$guidelines/loop-a.md" "$TMPDIR/draft"
 assert_eq "$st" 1                          "a symlink loop cannot resolve"
 assert_contains "$out" "broken symlink"    "  -> and is refused the same way"
 
-out="$(run -s 'x' "$guidelines/Guidelines.md" "$TMPDIR/no-such-draft" 2>&1)"; st=$?
+assert_fail run -s 'x' "$guidelines/Guidelines.md" "$TMPDIR/no-such-draft"
 assert_eq "$st" 1                            "a missing draft is refused"
 assert_contains "$out" "not a readable file" "  -> for what it is"
 

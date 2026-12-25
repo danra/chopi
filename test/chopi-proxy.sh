@@ -18,7 +18,6 @@ CHOPI_RUN_DIR="$TMPDIR/chopi"
 . "$repo/test/lib.sh"
 . "$repo/.internal/classify-log.sh"
 . "$repo/.internal/session-proxy.sh"
-set +e
 
 header "test/chopi-proxy.sh -- unit tests for the proxy's log logic + github migration refusal + session network holes + session proxy lifecycle"
 
@@ -34,52 +33,51 @@ classify() {
     classify_log "chopi-proxy.sh" "" "" false
 }
 
-out="$(classify <<<'{"allow":false,"requested_host":"evil.com","time":"T"}')"
+assert_succeed classify <<<'{"allow":false,"requested_host":"evil.com","time":"T"}'
 assert_eq "$out" "[chopi-proxy.sh] DENY  evil.com  @ T" "DENY -> formatted deny line naming the host"
 
-out="$(classify <<<'{"allow":false}')"
+assert_succeed classify <<<'{"allow":false}'
 assert_eq "$out" "[chopi-proxy.sh] DENY  ?  @ ?" "DENY missing host/time -> '?' placeholders"
 
-out="$(classify <<<'{"allow":false,"requested_host":""}')"
+assert_succeed classify <<<'{"allow":false,"requested_host":""}'
 assert_eq "$out" "[chopi-proxy.sh] DENY  ?  @ ?" "DENY with empty-string host -> '?' placeholders"
 
 # A whitespace-only host (here a lone newline) must still surface as a DENY, never be dropped.
 # The host collapses to "?" so classify_log's command substitution can't strip the decision to
 # empty and swallow the line.
-out="$(classify <<<'{"allow":false,"requested_host":"\n","time":"T"}')"
+assert_succeed classify <<<'{"allow":false,"requested_host":"\n","time":"T"}'
 assert_eq "$out" "[chopi-proxy.sh] DENY  ?  @ T" "DENY with whitespace-only host -> surfaced with '?' (never dropped)"
 
-out="$(classify <<<'{"allow":true,"requested_host":"ok.com"}')"
+assert_succeed classify <<<'{"allow":true,"requested_host":"ok.com"}'
 assert_eq "$out" "" "allowed connection -> dropped"
 
-out="$(classify <<<'{"bytes_in":1,"bytes_out":2}')"
+assert_succeed classify <<<'{"bytes_in":1,"bytes_out":2}'
 assert_eq "$out" "" "connection-close (bytes_in) -> dropped"
 
-out="$(classify <<<'time="x" level=warning msg="no statsd addr provided, using a noop client"')"
+assert_succeed classify <<<'time="x" level=warning msg="no statsd addr provided, using a noop client"'
 assert_eq "$out" "" "statsd startup warning -> dropped"
 
-out="$(classify <<<'{"msg":"no statsd addr provided, using a noop client"}')"
+assert_succeed classify <<<'{"msg":"no statsd addr provided, using a noop client"}'
 assert_eq "$out" "" "statsd warning as JSON object -> dropped (matched on raw text)"
 
-out="$(classify <<<'goproxy: WARN: Error copying to client: read tcp: connection reset by peer')"
+assert_succeed classify <<<'goproxy: WARN: Error copying to client: read tcp: connection reset by peer'
 assert_eq "$out" "" "client-hangup relay-copy warning -> dropped"
 
 passthrough_line='some smokescreen startup line'
-out="$(classify <<<"$passthrough_line")"
+assert_succeed classify <<<"$passthrough_line"
 assert_eq "$out" "$passthrough_line" "unknown line -> passed through unchanged"
 
 passthrough_json='{"level":"info","msg":"booting"}'
-out="$(classify <<<"$passthrough_json")"
+assert_succeed classify <<<"$passthrough_json"
 assert_eq "$out" "$passthrough_json" "unknown JSON object -> passed through unchanged"
 
 # A DENY must never be silently dropped: of a mixed batch, exactly the one DENY survives.
-out="$(classify <<'EOF'
+assert_succeed classify <<'EOF'
 {"allow":true,"requested_host":"ok.com"}
 {"bytes_in":1}
 {"allow":false,"requested_host":"blocked.example","time":"T"}
 WARN: Error copying to client
 EOF
-)"
 assert_eq "$out" "[chopi-proxy.sh] DENY  blocked.example  @ T" "mixed batch -> only the DENY is emitted"
 
 # The live proxy runs classify_log in format_smokescreen_log, a background subshell reading a
@@ -87,8 +85,8 @@ assert_eq "$out" "[chopi-proxy.sh] DENY  blocked.example  @ T" "mixed batch -> o
 # filter edited/removed mid-run, a SIGPIPE, an OOM-kill -- must NOT trip errexit and abort the
 # loop, which would silence every later DENY for the life of the proxy. Reproduce it under a
 # real `set -e` by pointing one filter at a jq program that errors on a poison line, then feed
-# a genuine DENY *after* it: the DENY must still surface. (These unit tests otherwise run with
-# errexit off, so `set -e` is re-enabled inside the subshell to match the proxy.)
+# a genuine DENY *after* it: the DENY must still surface. (`$(...)` turns errexit off, so
+# `set -e` turns it back on inside, to match the proxy.)
 poison_filter="$(mktemp)"
 printf '%s\n' 'if . == "POISON-LINE" then error("simulated jq failure") else . end' > "$poison_filter"
 out="$(
@@ -114,30 +112,29 @@ classify_verbose() {
 }
 
 deny_raw='{"allow":false,"requested_host":"evil.com","time":"T"}'
-out="$(classify_verbose <<<"$deny_raw")"
+assert_succeed classify_verbose <<<"$deny_raw"
 assert_eq "$out" "$deny_raw
 [chopi-proxy.sh] DENY  evil.com  @ T" "verbose DENY -> raw line, then the formatted deny line after it"
 
-out="$(classify_verbose <<<'{"allow":true,"requested_host":"ok.com"}')"
+assert_succeed classify_verbose <<<'{"allow":true,"requested_host":"ok.com"}'
 assert_eq "$out" '{"allow":true,"requested_host":"ok.com"}' "verbose allowed connection -> raw line surfaced (not dropped)"
 
 noise='time="x" level=warning msg="no statsd addr provided, using a noop client"'
-out="$(classify_verbose <<<"$noise")"
+assert_succeed classify_verbose <<<"$noise"
 assert_eq "$out" "$noise" "verbose known noise -> raw line surfaced (not dropped)"
 
 passthrough='some smokescreen startup line'
-out="$(classify_verbose <<<"$passthrough")"
+assert_succeed classify_verbose <<<"$passthrough"
 assert_eq "$out" "$passthrough" "verbose unknown line -> surfaced exactly once (not doubled)"
 
 # The whole cascade at once: every raw line is kept in order, and the lone DENY gains its
 # formatted line right after its raw line -- nothing is dropped or replaced.
-out="$(classify_verbose <<'EOF'
+assert_succeed classify_verbose <<'EOF'
 {"allow":true,"requested_host":"ok.com"}
 {"bytes_in":1}
 {"allow":false,"requested_host":"blocked.example","time":"T"}
 WARN: Error copying to client
 EOF
-)"
 assert_eq "$out" '{"allow":true,"requested_host":"ok.com"}
 {"bytes_in":1}
 {"allow":false,"requested_host":"blocked.example","time":"T"}
@@ -154,45 +151,45 @@ echo "known denies (denylist matches: quiet, once per host, no notification)"
 known_deny='{"allow":false,"decision_reason":"host matched rule in global deny list","requested_host":"tele.example:443","time":"T"}'
 unknown_deny='{"allow":false,"decision_reason":"default rule policy used","requested_host":"tele.example:443","time":"T2"}'
 
-out="$(classify <<<"$known_deny")"
+assert_succeed classify <<<"$known_deny"
 assert_eq "$out" "[chopi-proxy.sh] deny(known)  tele.example:443  @ T" "known deny -> plain deny(known) line naming the host"
 
-out="$(classify <<<"$unknown_deny")"
+assert_succeed classify <<<"$unknown_deny"
 assert_eq "$out" "[chopi-proxy.sh] DENY  tele.example:443  @ T2" "a deny with any other decision_reason -> loud DENY as before"
 
 # The deny hook (the macOS notification in the live proxy) never fires for known denies.
 # record_hook stands in for each hook in turn.
 record_hook() { arity 2; local kind="$1" host="$2"; printf 'HOOK(%s):%s\n' "$kind" "$host"; }
-out="$(classify_log "chopi-proxy.sh" record_hook "" false <<<"$known_deny")"
+assert_succeed classify_log "chopi-proxy.sh" record_hook "" false <<<"$known_deny"
 assert_not_contains "$out" "HOOK(" "known deny does NOT fire the deny hook (no notification)"
-out="$(classify_log "chopi-proxy.sh" record_hook "" false <<<"$unknown_deny")"
+assert_succeed classify_log "chopi-proxy.sh" record_hook "" false <<<"$unknown_deny"
 assert_contains "$out" "HOOK():tele.example:443" "unknown deny still fires the deny hook"
 
 # Once per host per session: a repeat is silent, a different host gets its own line.
-out="$(classify <<<"$known_deny"$'\n'"$known_deny")"
+assert_succeed classify <<<"$known_deny"$'\n'"$known_deny"
 assert_eq "$out" "[chopi-proxy.sh] deny(known)  tele.example:443  @ T" "repeated known deny of the same host -> logged once"
 
 known_deny_other='{"allow":false,"decision_reason":"host matched rule in global deny list","requested_host":"other.example:443","time":"T3"}'
-out="$(classify <<<"$known_deny"$'\n'"$known_deny_other")"
+assert_succeed classify <<<"$known_deny"$'\n'"$known_deny_other"
 assert_eq "$out" "[chopi-proxy.sh] deny(known)  tele.example:443  @ T
 [chopi-proxy.sh] deny(known)  other.example:443  @ T3" "known denies of two different hosts -> one line each"
 
 # The seen-set is keyed by kind: the same host denied again by another rule is loud.
 # (reachable since the rules hot-reload: an edit mid-session can remove a known deny entry, so it's now unknown)
-out="$(classify <<<"$known_deny"$'\n'"$unknown_deny")"
+assert_succeed classify <<<"$known_deny"$'\n'"$unknown_deny"
 assert_eq "$out" "[chopi-proxy.sh] deny(known)  tele.example:443  @ T
 [chopi-proxy.sh] DENY  tele.example:443  @ T2" "an unknown deny of an already-seen host is still loud"
 
 # Verbose keeps its contract: every raw line survives, and the formatted deny(known) line
 # still appears only once -- a repeat shows as its raw line alone.
-out="$(classify_verbose <<<"$known_deny"$'\n'"$known_deny")"
+assert_succeed classify_verbose <<<"$known_deny"$'\n'"$known_deny"
 assert_eq "$out" "$known_deny
 [chopi-proxy.sh] deny(known)  tele.example:443  @ T
 $known_deny" "verbose repeated known deny -> raw lines always, formatted line once"
 
 # A real smokescreen denylist line, verbatim from a live run.
 real_line='{"allow":false,"content_length":115,"decision_reason":"host matched rule in global deny list","dns_lookup_time_ms":0,"enforce_would_deny":true,"id":"d95k1d4k4keehrrdmagg","inbound_remote_addr":"127.0.0.1:60749","level":"warning","msg":"CANONICAL-PROXY-DECISION","project":"","proxy_type":"connect","requested_host":"http-intake.logs.us5.datadoghq.com:443","role":"","start_time":"2026-07-06T05:44:20.961655Z","time":"2026-07-05T22:44:20-07:00","trace_id":""}'
-out="$(classify <<<"$real_line")"
+assert_succeed classify <<<"$real_line"
 assert_eq "$out" "[chopi-proxy.sh] deny(known)  http-intake.logs.us5.datadoghq.com:443  @ 2026-07-05T22:44:20-07:00" \
     "a real smokescreen denylist line -> deny(known)"
 
@@ -222,36 +219,36 @@ echo "address denies (an allowed host resolved to a refused address: once per ho
 address_deny='{"allow":false,"decision_reason":"no valid IP found among resolved addresses - 192.168.1.1 denied by rule '"'Deny: Private Range'"'. ","requested_host":"chatgpt.com:443","time":"T"}'
 address_deny_other='{"allow":false,"decision_reason":"no valid IP found among resolved addresses - 10.0.0.1 denied by rule '"'Deny: Private Range'"'. ","requested_host":"api.openai.com:443","time":"T2"}'
 
-out="$(classify <<<"$address_deny")"
+assert_succeed classify <<<"$address_deny"
 assert_eq "$out" "[chopi-proxy.sh] deny(address)  chatgpt.com:443  @ T" "address deny -> a deny(address) line naming the host"
 
-out="$(classify <<<"$address_deny"$'\n'"$address_deny")"
+assert_succeed classify <<<"$address_deny"$'\n'"$address_deny"
 assert_eq "$out" "[chopi-proxy.sh] deny(address)  chatgpt.com:443  @ T" "repeated address deny of the same host -> logged once"
 
-out="$(classify <<<"$address_deny"$'\n'"$address_deny_other")"
+assert_succeed classify <<<"$address_deny"$'\n'"$address_deny_other"
 assert_eq "$out" "[chopi-proxy.sh] deny(address)  chatgpt.com:443  @ T
 [chopi-proxy.sh] deny(address)  api.openai.com:443  @ T2" "address denies of two different hosts -> one line each"
 
-out="$(classify_log "chopi-proxy.sh" record_hook "" false \
-    <<<"$address_deny"$'\n'"$address_deny"$'\n'"$address_deny_other")"
+assert_succeed classify_log "chopi-proxy.sh" record_hook "" false \
+    <<<"$address_deny"$'\n'"$address_deny"$'\n'"$address_deny_other"
 assert_eq "$(printf '%s\n' "$out" | grep -c '^HOOK(')" "2" "the deny hook fires once per address-denied host"
 assert_contains "$out" "HOOK(address):chatgpt.com:443" "  -> for the first host, naming the kind"
 assert_contains "$out" "HOOK(address):api.openai.com:443" "  -> and for the second"
 
 # Only address denies of the host are muted: an ACL deny of it stays loud.
 address_then_acl='{"allow":false,"decision_reason":"default rule policy used","requested_host":"chatgpt.com:443","time":"T3"}'
-out="$(classify <<<"$address_deny"$'\n'"$address_then_acl")"
+assert_succeed classify <<<"$address_deny"$'\n'"$address_then_acl"
 assert_eq "$out" "[chopi-proxy.sh] deny(address)  chatgpt.com:443  @ T
 [chopi-proxy.sh] DENY  chatgpt.com:443  @ T3" "an ACL deny of an already address-denied host is still loud"
 
-out="$(classify_verbose <<<"$address_deny"$'\n'"$address_deny")"
+assert_succeed classify_verbose <<<"$address_deny"$'\n'"$address_deny"
 assert_eq "$out" "$address_deny
 [chopi-proxy.sh] deny(address)  chatgpt.com:443  @ T
 $address_deny" "verbose repeated address deny -> raw lines always, formatted line once"
 
 # A real smokescreen line, from a run whose resolver answered with a private address.
 real_line='{"allow":false,"content_length":146,"decision_reason":"no valid IP found among resolved addresses - 192.168.1.1 denied by rule '"'Deny: Private Range'"'. ","dns_lookup_time_ms":0,"enforce_would_deny":true,"id":"dcall78f8r193dc8hv60","inbound_remote_addr":"192.0.2.1:1234","level":"warning","msg":"CANONICAL-PROXY-DECISION","project":"","proxy_type":"http","requested_host":"chatgpt.com","role":"","start_time":"2026-12-06T12:52:45.845141Z","status_code":407,"time":"2026-12-06T14:52:45+02:00","trace_id":""}'
-out="$(classify <<<"$real_line")"
+assert_succeed classify <<<"$real_line"
 assert_eq "$out" "[chopi-proxy.sh] deny(address)  chatgpt.com  @ 2026-12-06T14:52:45+02:00" \
     "a real smokescreen address-deny line -> deny(address)"
 
@@ -266,27 +263,27 @@ echo "network config hot-reload lines (format-reload: plain on reload, loud on f
 reload_ok='{"level":"info","msg":"network config reloaded","network":"/x/network.yaml","time":"T"}'
 reload_fail='{"level":"error","msg":"network config reload failed; keeping the previous config","error":"yaml: line 3: could not find expected key","network":"/x/network.yaml","time":"T"}'
 
-out="$(classify <<<"$reload_ok")"
+assert_succeed classify <<<"$reload_ok"
 assert_eq "$out" "[chopi-proxy.sh] network config reloaded  @ T" "reload -> plain 'network config reloaded' line"
 
-out="$(classify <<<"$reload_fail")"
+assert_succeed classify <<<"$reload_fail"
 assert_eq "$out" "[chopi-proxy.sh] NETWORK CONFIG RELOAD FAILED (previous config kept)  yaml: line 3: could not find expected key  @ T" \
     "failed reload -> loud line naming the parse error"
 
-out="$(classify <<<'{"level":"error","msg":"network config reload failed; keeping the previous config","time":"T"}')"
+assert_succeed classify <<<'{"level":"error","msg":"network config reload failed; keeping the previous config","time":"T"}'
 assert_eq "$out" "[chopi-proxy.sh] NETWORK CONFIG RELOAD FAILED (previous config kept)  ?  @ T" \
     "a failed reload missing the error field still surfaces loud"
 
 # The reload hook (the macOS notification in the live proxy) tells failures from successes.
 record_reload_hook() { arity 2; local status="$1" line="$2"; printf 'HOOK:%s%s\n' "$status" "${line:+ $line}"; }
-out="$(classify_log "chopi-proxy.sh" "" record_reload_hook false <<<"$reload_fail")"
+assert_succeed classify_log "chopi-proxy.sh" "" record_reload_hook false <<<"$reload_fail"
 assert_contains "$out" "HOOK:failed" "a failed reload fires the reload hook with 'failed'"
 assert_not_contains "$out" "HOOK:ok" "  -> and not with 'ok'"
-out="$(classify_log "chopi-proxy.sh" "" record_reload_hook false <<<"$reload_ok")"
+assert_succeed classify_log "chopi-proxy.sh" "" record_reload_hook false <<<"$reload_ok"
 assert_contains "$out" "HOOK:ok" "a successful reload fires the reload hook with 'ok'"
 assert_not_contains "$out" "HOOK:failed" "  -> and not with 'failed'"
 
-out="$(classify_verbose <<<"$reload_ok")"
+assert_succeed classify_verbose <<<"$reload_ok"
 assert_eq "$out" "$reload_ok
 [chopi-proxy.sh] network config reloaded  @ T" "verbose reload -> raw line, then the formatted line after it"
 
@@ -314,15 +311,15 @@ echo "workspace config hot-reload lines (as the base config's, saying they are t
 ws_ok='{"level":"info","msg":"network config reloaded","name":"ws/network.yaml","network":"/x/ws/network.yaml","time":"T","what":"workspace network config"}'
 ws_fail='{"error":"bad key","level":"error","msg":"network config reload failed; keeping the previous config","name":"ws/network.yaml","network":"/x/ws/network.yaml","time":"T","what":"workspace network config"}'
 
-out="$(classify <<<"$ws_ok")"
+assert_succeed classify <<<"$ws_ok"
 assert_eq "$out" "[chopi-proxy.sh] workspace network config reloaded  @ T" "workspace config reload -> says it is the workspace's"
-out="$(classify <<<"$ws_fail")"
+assert_succeed classify <<<"$ws_fail"
 assert_eq "$out" "[chopi-proxy.sh] WORKSPACE NETWORK CONFIG RELOAD FAILED (previous config kept)  bad key  @ T" \
     "  -> as does its failure, loud"
 
-out="$(classify_log "chopi-proxy.sh" "" record_reload_hook false <<<"$ws_fail")"
+assert_succeed classify_log "chopi-proxy.sh" "" record_reload_hook false <<<"$ws_fail"
 assert_contains "$out" "HOOK:failed $ws_fail" "a failed workspace config reload fires the reload hook, with its line, for the banner to say"
-out="$(classify_log "chopi-proxy.sh" "" record_reload_hook false <<<"$ws_ok")"
+assert_succeed classify_log "chopi-proxy.sh" "" record_reload_hook false <<<"$ws_ok"
 assert_contains "$out" "HOOK:ok $ws_ok" "a workspace config reload fires the reload hook, with its line"
 
 
@@ -579,8 +576,7 @@ assert_absent "$dir" "  -> which removes its dir"
 start_proxy_with slow-stop 2>/dev/null
 pid="$SESSION_PROXY_PID" dir="$SESSION_PROXY_DIR"
 stop_session_proxy
-kill -0 "$pid" 2>/dev/null
-assert_nonzero $? "stop_session_proxy returns once the proxy is gone"
+assert_fail --desc "stop_session_proxy returns once the proxy is gone" kill -0 "$pid"
 assert_absent "$dir" "  -> its dir removed"
 # Should it fail, the proxy goes before the next test starts one.
 wait "$pid" 2>/dev/null || true
@@ -622,22 +618,19 @@ assert_contains "$(cat "$TMPDIR/start.err")" "chopi: waiting for the proxy to st
 assert_eq "$(grep -c 'waiting for the proxy' "$TMPDIR/start.err")" 1 "  -> once"
 stop_session_proxy
 
-out="$(start_proxy_with fail 2>&1)"; st=$?
-assert_nonzero "$st" "a proxy that fails to start fails the start"
+assert_fail --desc "a proxy that fails to start fails the start" start_proxy_with fail
 assert_contains "$out" "the proxy says why" "  -> showing the proxy's reason"
 assert_not_contains "$out" "its log:" "  -> without the log, which has nothing on it"
 
-out="$(start_proxy_with crash 2>&1)"; st=$?
-assert_nonzero "$st" "a proxy that dies with its reason in its log fails the start"
+assert_fail --desc "a proxy that dies with its reason in its log fails the start" start_proxy_with crash
 assert_contains "$out" "smokescreen says why" "  -> showing the log's tail"
 
-out="$(start_proxy_with warn-crash 2>&1)"; st=$?
-assert_nonzero "$st" "a proxy that warns, then dies with its reason in its log, fails the start"
+assert_fail --desc "a proxy that warns, then dies with its reason in its log, fails the start" \
+    start_proxy_with warn-crash
 assert_contains "$out" "a warning for the user" "  -> showing the warning"
 assert_contains "$out" "smokescreen says why" "  -> and the log's tail too"
 
-out="$(start_proxy_with garbled 2>&1)"; st=$?
-assert_nonzero "$st" "a proxy reporting a malformed port fails the start"
+assert_fail --desc "a proxy reporting a malformed port fails the start" start_proxy_with garbled
 assert_contains "$out" "malformed ports" "  -> saying so"
 kill "$(cat "$TMPDIR/stub-child")" 2>/dev/null || true
 
@@ -653,14 +646,12 @@ for opt in "${required[@]}"; do
     for other in "${required[@]}"; do
         [ "$other" = "$opt" ] || others+=("$other" "$TMPDIR/opt-value")
     done
-    out="$("$repo/.internal/chopi-proxy.sh" "${others[@]}" 2>&1)"; st=$?
-    assert_nonzero "$st" "a run without $opt is refused"
+    assert_fail --desc "a run without $opt is refused" "$repo/.internal/chopi-proxy.sh" "${others[@]}"
     assert_contains "$out" "are required" "  -> saying what is required"
-    out="$("$repo/.internal/chopi-proxy.sh" "${others[@]}" "$opt" 2>&1)"; st=$?
-    assert_nonzero "$st" "$opt with no value is refused"
+    assert_fail --desc "$opt with no value is refused" "$repo/.internal/chopi-proxy.sh" "${others[@]}" "$opt"
     assert_contains "$out" "are required" "  -> saying what is required"
-    out="$("$repo/.internal/chopi-proxy.sh" "$opt" "" "${others[@]}" 2>&1)"; st=$?
-    assert_nonzero "$st" "$opt with an empty value is refused"
+    assert_fail --desc "$opt with an empty value is refused" \
+        "$repo/.internal/chopi-proxy.sh" "$opt" "" "${others[@]}"
     assert_contains "$out" "are required" "  -> saying what is required"
 done
 assert_absent "$TMPDIR/opt-value" "  -> with nothing started"
@@ -680,15 +671,12 @@ assert_zero "$st" "an existing dir of ours is accepted"
 assert_eq "$(perms "$priv")" "700" "  -> and made private"
 mkdir -m 755 "$TMPDIR/link-target"
 ln -s "$TMPDIR/link-target" "$TMPDIR/link"
-out="$(make_private_dir "$TMPDIR/link" 2>&1)"; st=$?
-assert_nonzero "$st" "a symlink is refused"
+assert_fail --desc "a symlink is refused" make_private_dir "$TMPDIR/link"
 assert_contains "$out" "not a directory" "  -> as not a directory"
 assert_eq "$(perms "$TMPDIR/link-target")" "755" "  -> leaving what it points to as it was"
 touch "$TMPDIR/plain-file"
-out="$(make_private_dir "$TMPDIR/plain-file" 2>&1)"; st=$?
-assert_nonzero "$st" "a file is refused"
-out="$(make_private_dir /usr 2>&1)"; st=$?
-assert_nonzero "$st" "another user's dir is refused"
+assert_fail --desc "a file is refused" make_private_dir "$TMPDIR/plain-file"
+assert_fail --desc "another user's dir is refused" make_private_dir /usr
 assert_contains "$out" "another user" "  -> naming why"
 
 
@@ -698,9 +686,9 @@ echo "a missing network config"
 # A missing network config ends any run that gets past startup's checks, with nothing started.
 no_network="$TMPDIR/no-such-network.yaml"
 mkdir -p "$TMPDIR/pg-proxy"
-out="$("$repo/.internal/chopi-proxy.sh" --dir "$TMPDIR/pg-proxy" --log "$TMPDIR/pg-proxy.log" \
+assert_fail "$repo/.internal/chopi-proxy.sh" --dir "$TMPDIR/pg-proxy" --log "$TMPDIR/pg-proxy.log" \
     --parent $$ --network "$no_network" \
-    --add-network "$TMPDIR/no-such-ws/$DEFAULT_NETWORK_CONFIG" 2>&1)"
+    --add-network "$TMPDIR/no-such-ws/$DEFAULT_NETWORK_CONFIG"
 assert_contains "$out" "$no_network" "a missing network config is named on stderr"
 
 

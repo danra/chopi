@@ -61,11 +61,11 @@ echo "an error inside a command run in a subshell fails its test"
 # ---------------------------------------------------------------------------
 run_test <<'EOF'
 carry_on_past_error() { false; echo "carried on"; }
-out="$(carry_on_past_error 2>&1)"; st=$?
-assert_zero "$st" "the command succeeds"
+assert_succeed --desc "the command succeeds" carry_on_past_error
 summary
 EOF
 assert_nonzero "$st" "a test fails when a command that should succeed carries on past an error"
+assert_contains "$out" "FAIL the command succeeds: 'carry_on_past_error' exits 1, should succeed" "  -> naming it"
 
 
 # ---------------------------------------------------------------------------

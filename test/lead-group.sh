@@ -8,7 +8,6 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$repo/.internal/util.sh"
 . "$repo/test/lib.sh"
-set +e
 
 header "test/lead-group.sh -- unit tests for .internal/util.sh's lead_group"
 
