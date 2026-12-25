@@ -556,8 +556,7 @@ assert_contains "$(cat "$TMPDIR/stub-args")" "--network=$TMPDIR/network.yaml" " 
 assert_contains "$(cat "$TMPDIR/stub-args")" "--add-network=$TMPDIR/ws/$DEFAULT_NETWORK_CONFIG" "  -> and the one adding to it"
 assert_contains "$(cat "$TMPDIR/stub-args")" "--log=$CHOPI_PROXY_LOG_DIR/proxy-" "  -> logging under the log dir"
 pid="$SESSION_PROXY_PID" dir="$SESSION_PROXY_DIR" child="$(cat "$TMPDIR/stub-child")"
-kill -0 "$pid" 2>/dev/null
-assert_zero $? "  -> and stays up"
+assert_succeed --desc "  -> and stays up" kill -0 "$pid"
 assert_contains "$(cat "$TMPDIR/stub-args")" "--dir=$dir" "  -> with a dir of its own"
 # For later sessions to protect what it reads (proxy_config_paths), the added files included.
 assert_eq "$(cat "$dir/$PROXY_CONFIGS_FILE_NAME")" "$TMPDIR/network.yaml
@@ -589,8 +588,7 @@ pid="$SESSION_PROXY_PID" dir="$SESSION_PROXY_DIR" child="$(cat "$TMPDIR/stub-chi
 kill -KILL "$pid"; wait "$pid" 2>/dev/null || true
 stop_session_proxy
 sleep 0.2
-kill -0 "$child" 2>/dev/null
-assert_zero $? "stop_session_proxy signals nothing once the proxy is gone"
+assert_succeed --desc "stop_session_proxy signals nothing once the proxy is gone" kill -0 "$child"
 kill "$child" 2>/dev/null
 rm -rf "$dir"
 
@@ -662,12 +660,10 @@ echo "make_private_dir (the run dir holding the token-bearing socket is ours alo
 # ---------------------------------------------------------------------------
 perms() { local path="$1"; stat -f %Lp "$path"; }
 priv="$TMPDIR/private"
-make_private_dir "$priv"; st=$?
-assert_zero "$st" "a missing dir is created"
+assert_succeed --desc "a missing dir is created" make_private_dir "$priv"
 assert_eq "$(perms "$priv")" "700" "  -> private"
 chmod 755 "$priv"
-make_private_dir "$priv"; st=$?
-assert_zero "$st" "an existing dir of ours is accepted"
+assert_succeed --desc "an existing dir of ours is accepted" make_private_dir "$priv"
 assert_eq "$(perms "$priv")" "700" "  -> and made private"
 mkdir -m 755 "$TMPDIR/link-target"
 ln -s "$TMPDIR/link-target" "$TMPDIR/link"

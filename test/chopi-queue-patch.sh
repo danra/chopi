@@ -61,10 +61,8 @@ assert_patch_produces_draft() {
     local patch="$1" rel="$2" draft="$3" desc="$4"
     local applied="$TMPDIR/applied"
     rm -rf "$applied"; cp -R "$guidelines" "$applied"
-    git -C "$applied" apply -p1 "$patch" 2>/dev/null; st=$?
-    assert_zero "$st" "$desc"
-    cmp -s "$applied/$rel" "$draft"; st=$?
-    assert_zero "$st" "  -> leaving the file as drafted"
+    assert_succeed --desc "$desc" git -C "$applied" apply -p1 "$patch"
+    assert_succeed --desc "  -> leaving the file as drafted" cmp -s "$applied/$rel" "$draft"
 }
 
 
@@ -73,8 +71,7 @@ echo "usage and preconditions"
 # ---------------------------------------------------------------------------
 assert_succeed --desc "--help succeeds" run --help
 assert_contains "$out" "usage:"      "  -> printing the usage"
-run -h >/dev/null; st=$?
-assert_zero "$st"                    "  -> -h the same"
+assert_succeed --desc "  -> -h the same" run -h
 
 assert_fail env -u CHOPI_PATCH_QUEUE "$queue_patch" -s 'x' "$guidelines/Guidelines.md" "$TMPDIR/whatever"
 assert_eq "$st" 1                                      "without CHOPI_PATCH_QUEUE there is nothing to queue into"
@@ -118,21 +115,20 @@ assert_contains "$content" '+Greet warmly.'       "  -> proposing the draft's ad
 assert_patch_produces_draft "$patch" Guidelines.md "$draft" "the patch applies the way chopi-review applies it"
 
 printf 'And smile.\n' >> "$draft"
-run -s 'Add a greeting rule' "$guidelines/Guidelines.md" "$draft" >/dev/null 2>&1; st=$?
-assert_zero "$st" "a second patch under the same subject queues too"
+assert_succeed --desc "a second patch under the same subject queues too" \
+    run -s 'Add a greeting rule' "$guidelines/Guidelines.md" "$draft"
 assert_present "$guidelines_slot/add-a-greeting-rule-2.patch" \
     "  -> beside the first, not over it"
 
 ln -s "$TMPDIR/link-target" "$guidelines_slot/take-the-name.patch"
-run -s 'Take the name' "$guidelines/Guidelines.md" "$draft" >/dev/null 2>&1; st=$?
-assert_zero "$st" "a broken symlink holding a patch name queues around it"
+assert_succeed --desc "a broken symlink holding a patch name queues around it" \
+    run -s 'Take the name' "$guidelines/Guidelines.md" "$draft"
 assert_present "$guidelines_slot/take-the-name-2.patch" "  -> under the next name"
 assert_absent "$TMPDIR/link-target" "  -> never writing through the link"
 assert_eq "$(readlink "$guidelines_slot/take-the-name.patch")" "$TMPDIR/link-target" \
     "  -> leaving the link alone"
 
-run -s 'No body here' "$guidelines/Guidelines.md" "$TMPDIR/draft" >/dev/null 2>&1; st=$?
-assert_zero "$st" "the body is optional"
+assert_succeed --desc "the body is optional" run -s 'No body here' "$guidelines/Guidelines.md" "$TMPDIR/draft"
 assert_contains "$(cat "$guidelines_slot/no-body-here.patch")" $'Subject: [PATCH] No body here\n\n---\ndiff' \
     "  -> the diff separator directly follows the subject"
 
@@ -140,21 +136,20 @@ printf '#!/bin/sh\necho hi\n' > "$guidelines/tool.sh"
 chmod 755 "$guidelines/tool.sh"
 printf '#!/bin/sh\necho hello\n' > "$TMPDIR/draft-tool"
 chmod 644 "$TMPDIR/draft-tool"
-run -s 'Say hello' "$guidelines/tool.sh" "$TMPDIR/draft-tool" >/dev/null 2>&1; st=$?
-assert_zero "$st" "a draft written fresh queues against an executable file"
+assert_succeed --desc "a draft written fresh queues against an executable file" \
+    run -s 'Say hello' "$guidelines/tool.sh" "$TMPDIR/draft-tool"
 assert_not_contains "$(cat "$guidelines_slot/say-hello.patch")" 'old mode' \
     "  -> keeping the file's own mode: the draft's bits propose nothing"
 
 printf 'relatively\n' > "$TMPDIR/draft-rel"
-in_dir "$guidelines" "$queue_patch" -s 'Relative paths work' Guidelines.md "$TMPDIR/draft-rel" \
-    >/dev/null 2>&1; st=$?
-assert_zero "$st" "a relative FILE resolves against the working directory"
+assert_succeed --desc "a relative FILE resolves against the working directory" \
+    in_dir "$guidelines" "$queue_patch" -s 'Relative paths work' Guidelines.md "$TMPDIR/draft-rel"
 assert_present "$guidelines_slot/relative-paths-work.patch" "  -> landing in the same slot"
 
 printf 'PNG\x00\x01old' > "$guidelines/logo.bin"
 printf 'PNG\x00\x01new' > "$TMPDIR/draft-bin"
-run -s 'Refresh the logo' "$guidelines/logo.bin" "$TMPDIR/draft-bin" >/dev/null 2>&1; st=$?
-assert_zero "$st" "a binary file queues"
+assert_succeed --desc "a binary file queues" \
+    run -s 'Refresh the logo' "$guidelines/logo.bin" "$TMPDIR/draft-bin"
 assert_patch_produces_draft "$guidelines_slot/refresh-the-logo.patch" logo.bin "$TMPDIR/draft-bin" \
     "  -> as a binary patch that produces the draft"
 
@@ -163,9 +158,9 @@ assert_patch_produces_draft "$guidelines_slot/refresh-the-logo.patch" logo.bin "
 echo "queueing a file that doesn't exist yet"
 # ---------------------------------------------------------------------------
 printf 'Fresh topic.\n' > "$TMPDIR/draft-new"
-run -s 'Document the new topic' "$guidelines/docs/new/topic.md" "$TMPDIR/draft-new" >/dev/null 2>&1; st=$?
+assert_succeed --desc "a FILE not there yet queues its creation" \
+    run -s 'Document the new topic' "$guidelines/docs/new/topic.md" "$TMPDIR/draft-new"
 patch="$guidelines_slot/document-the-new-topic.patch"
-assert_zero "$st"       "a FILE not there yet queues its creation"
 assert_present "$patch" "  -> as a patch like any other"
 content="$(cat "$patch")"
 assert_contains "$content" '--- /dev/null'             "  -> a creation diff"
@@ -179,8 +174,8 @@ echo "a single-file target, and a symlink into a target"
 # ---------------------------------------------------------------------------
 cp "$work/CLAUDE.md" "$TMPDIR/draft-claude"
 printf 'Remember the tests.\n' >> "$TMPDIR/draft-claude"
-run -s 'Note the tests' "$work/CLAUDE.md" "$TMPDIR/draft-claude" >/dev/null 2>&1; st=$?
-assert_zero "$st" "a change to a single-file target queues"
+assert_succeed --desc "a change to a single-file target queues" \
+    run -s 'Note the tests' "$work/CLAUDE.md" "$TMPDIR/draft-claude"
 patch="$claude_slot/note-the-tests.patch"
 assert_present "$patch" "  -> into that target's slot"
 assert_contains "$(cat "$patch")" '+++ b/CLAUDE.md' "  -> patching the file by its basename"
@@ -191,8 +186,8 @@ assert_contains "$out" "no safe write target covers" "  -> and is refused"
 
 ln -s "$guidelines/Guidelines.md" "$work/linked.md"
 printf 'via the link\n' > "$TMPDIR/draft-link"
-run -s 'Via symlink' "$work/linked.md" "$TMPDIR/draft-link" >/dev/null 2>&1; st=$?
-assert_zero "$st" "a symlink into a target queues for where it points"
+assert_succeed --desc "a symlink into a target queues for where it points" \
+    run -s 'Via symlink' "$work/linked.md" "$TMPDIR/draft-link"
 assert_present "$guidelines_slot/via-symlink.patch" "  -> in the target's slot, not the link's"
 assert_contains "$(cat "$guidelines_slot/via-symlink.patch")" '+++ b/Guidelines.md' \
     "  -> at the resolved path"
@@ -255,21 +250,19 @@ echo "the queued patch survives the review's git am"
 # ---------------------------------------------------------------------------
 cp "$knowledge/README.md" "$TMPDIR/draft-fact"
 printf 'New fact.\n' >> "$TMPDIR/draft-fact"
-run -s 'Record a new fact' -m 'It came up in testing.' "$knowledge/README.md" "$TMPDIR/draft-fact" \
-    >/dev/null 2>&1; st=$?
-assert_zero "$st" "a change to a repo-held target queues"
+assert_succeed --desc "a change to a repo-held target queues" \
+    run -s 'Record a new fact' -m 'It came up in testing.' "$knowledge/README.md" "$TMPDIR/draft-fact"
 patch="$knowledge_slot/record-a-new-fact.patch"
 
-git -C "$knowledge" am --3way "$patch" >/dev/null 2>&1; st=$?
-assert_zero "$st" "git am takes the patch the way chopi-review commits it"
+assert_succeed --desc "git am takes the patch the way chopi-review commits it" \
+    git -C "$knowledge" am --3way "$patch"
 assert_eq "$(git -C "$knowledge" log -1 --format='%an <%ae>')" "Test User <test@example.com>" \
     "  -> authored as the user"
 assert_eq "$(git -C "$knowledge" log -1 --format='%s')" "Record a new fact" \
     "  -> under the given subject"
 assert_eq "$(git -C "$knowledge" log -1 --format='%b')" "It came up in testing." \
     "  -> with the body as the commit body"
-cmp -s "$knowledge/README.md" "$TMPDIR/draft-fact"; st=$?
-assert_zero "$st" "  -> and the file as drafted"
+assert_succeed --desc "  -> and the file as drafted" cmp -s "$knowledge/README.md" "$TMPDIR/draft-fact"
 
 
 # ---------------------------------------------------------------------------

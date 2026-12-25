@@ -91,12 +91,9 @@ assert_eq "$st" 2 "an empty outer path is a hard error (exit 2)"
 # ---------------------------------------------------------------------------
 echo "overlapping_dirs (the same question in both directions)"
 # ---------------------------------------------------------------------------
-overlapping_dirs /a/b /a; st=$?
-assert_zero "$st" "a directory inside the other overlaps it"
-overlapping_dirs /a /a/b; st=$?
-assert_zero "$st" "  -> and the same pair asked the other way round"
-overlapping_dirs /a /a; st=$?
-assert_zero "$st" "a directory overlaps itself"
+assert_succeed --desc "a directory inside the other overlaps it" overlapping_dirs /a/b /a
+assert_succeed --desc "  -> and the same pair asked the other way round" overlapping_dirs /a /a/b
+assert_succeed --desc "a directory overlaps itself" overlapping_dirs /a /a
 assert_fail --desc "siblings do not overlap" overlapping_dirs /a/b /a/c
 
 

@@ -1653,8 +1653,8 @@ assert_contains "$out" "COMMIT_OK"                 "a commit inside the worktree
 
 out="$(chopi_wt /bin/sh -c 'git push 2>&1 && echo PUSH_OK' 2>/dev/null)"
 assert_contains "$out" "PUSH_OK"                   "bare git push (pre-recorded upstream) succeeds from the sandbox"
-git -C "$dummy_origin" rev-parse --verify --quiet refs/heads/nested_wt2 >/dev/null
-assert_zero "$?" "  -> and the branch landed in the origin"
+assert_succeed --desc "  -> and the branch landed in the origin" \
+    git -C "$dummy_origin" rev-parse --verify --quiet refs/heads/nested_wt2
 
 # branch create/delete writes refs with a packed backend.
 out="$(chopi_wt /bin/sh -c 'git pack-refs --all && git branch tmpbr && git branch -d tmpbr && echo PACK_OK' 2>/dev/null)"

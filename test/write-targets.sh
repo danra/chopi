@@ -404,8 +404,7 @@ assert_eq       "$st" 1                   "a slot whose record is gone stops the
 assert_contains "$out" "$guidelines_slot" "  -> naming the slot, which is what there is to delete"
 # After removing the slot altogether, it can be recreated
 rm -rf "$guidelines_slot"
-create_patch_queue "$work" >/dev/null; st=$?
-assert_zero "$st" "a slot that isn't there at all is created, with its record"
+assert_succeed --desc "a slot that isn't there at all is created, with its record" create_patch_queue "$work"
 assert_eq "$(slot_target "$guidelines_slot")" "$guidelines" "  -> naming the target it patches"
 
 # A slot which is a symlink is not chopi's doing. Left alone, the profile grants write to
@@ -439,8 +438,7 @@ assert_eq       "$st" 1         "a queue whose record is gone stops the launch t
 assert_contains "$out" "$queue" "  -> naming the queue"
 
 rm -rf "$queue"
-create_patch_queue "$work" >/dev/null; st=$?
-assert_zero "$st" "a queue that isn't there at all is created, with its record"
+assert_succeed --desc "a queue that isn't there at all is created, with its record" create_patch_queue "$work"
 assert_eq "$(queue_workspace "$queue")" "$work" "  -> naming this workspace"
 
 # Neither record is written through a symlink: the contents would land on whatever it points to,
@@ -515,8 +513,7 @@ echo "clear_retired_slots"
 # ---------------------------------------------------------------------------
 CHOPI_SAFE_WRITE_TARGETS=("$guidelines")
 validate_write_targets "$work" chopi
-create_patch_queue "$work" >/dev/null; st=$?
-assert_zero "$st"                 "a target dropped from the config takes its empty slot with it"
+assert_succeed --desc "a target dropped from the config takes its empty slot with it" create_patch_queue "$work"
 assert_absent  "$notes_slot"      "  -> the slot gone"
 assert_present "$guidelines_slot" "  -> and the configured one left alone"
 

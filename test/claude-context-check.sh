@@ -49,8 +49,7 @@ deny
 
 assert_succeed --desc "the check exits zero" unreadable_claude_context_paths "$work_real"
 assert_eq   "$out" "" "  -> and reports no denials"
-refuse_unreadable_claude_context "$work_real" >/dev/null 2>&1
-assert_zero "$?" "the refusal gate passes"
+assert_succeed --desc "the refusal gate passes" refuse_unreadable_claude_context "$work_real"
 
 
 # ---------------------------------------------------------------------------

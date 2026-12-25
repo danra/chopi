@@ -57,12 +57,10 @@ assert_eq "$(HOME=/h SHELL='' shell_rc_file)"                   ""         "an e
 echo "lookup of this chopi clone's PATH line in the rc file"
 # ---------------------------------------------------------------------------
 file="$(rc_fixture "$CHOPI_PATH_LINE"$'\n')"
-file_has_line "$file" "$CHOPI_PATH_LINE"
-assert_zero "$?" "finds the line"
+assert_succeed --desc "finds the line" file_has_line "$file" "$CHOPI_PATH_LINE"
 
 file="$(rc_fixture "    $CHOPI_PATH_LINE"$'\n')"
-file_has_line "$file" "$CHOPI_PATH_LINE"
-assert_zero "$?" "finds an indented line"
+assert_succeed --desc "finds an indented line" file_has_line "$file" "$CHOPI_PATH_LINE"
 
 file="$(rc_fixture "# $CHOPI_PATH_LINE"$'\n')"
 assert_fail --desc "a commented-out line is not a match" file_has_line "$file" "$CHOPI_PATH_LINE"

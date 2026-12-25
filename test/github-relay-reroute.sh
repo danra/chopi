@@ -56,8 +56,7 @@ repo="$WORK/repo"; make_repo "$repo" >/dev/null 2>&1
 
 echo "-- effective with no competing config --"
 export GIT_CONFIG_GLOBAL="$empty"
-reroute_in "$repo"; rc=$?
-assert_zero "$rc" "all github remote forms route to the relay"
+assert_succeed --desc "all github remote forms route to the relay" reroute_in "$repo"
 
 echo "-- gh's github.localhost alias resolves to the relay --"
 export GIT_CONFIG_GLOBAL="$empty"
@@ -80,7 +79,6 @@ echo "-- an unrelated (non-github) rewrite does not trip the check --"
 gl_global="$WORK/gl-global"
 printf '[url "git@gitlab.com:"]\n\tinsteadOf = https://gitlab.com/\n' > "$gl_global"
 export GIT_CONFIG_GLOBAL="$gl_global"
-reroute_in "$repo"; rc=$?
-assert_zero "$rc" "a gitlab insteadOf leaves github routing intact"
+assert_succeed --desc "a gitlab insteadOf leaves github routing intact" reroute_in "$repo"
 
 summary
