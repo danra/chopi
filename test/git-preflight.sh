@@ -272,8 +272,8 @@ preflight_under_pty() {
     arity 2
     local dir="$1" answer="$2"
     # shellcheck disable=SC2016  # $1/$2/$? are for the inner sh, not this shell
-    yes "$answer" 2>/dev/null \
-        | script -q /dev/null sh -c 'cd "$1" && "$2"; echo "pty-status=$?"' pty "$dir" "$git_preflight_sh" 2>&1 \
+    { yes "$answer" 2>/dev/null || true; } \
+        | { script -q /dev/null sh -c 'cd "$1" && "$2"; echo "pty-status=$?"' pty "$dir" "$git_preflight_sh" 2>&1 || true; } \
         | tr -d '\r'
 }
 

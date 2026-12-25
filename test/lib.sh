@@ -105,7 +105,7 @@ assert_pid_exits() {
         ''|*[!0-9]*) bad "$msg (no PID to watch: '$pid')"; return ;;
     esac
     for _ in {1..30}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
-    kill -0 "$pid" 2>/dev/null; st=$?
+    st=0; kill -0 "$pid" 2>/dev/null || st=$?
     assert_nonzero "$st" "$msg"
     [ "$st" -ne 0 ] || kill "$pid"
 }
@@ -211,7 +211,7 @@ stop_a_rebase_in() {
     printf 'A\n'    >> "$dir/_c.txt"; git -C "$dir" commit -qam _ca
     git -C "$dir" checkout -q -b _sideB HEAD~1
     printf 'B\n'    >> "$dir/_c.txt"; git -C "$dir" commit -qam _cb
-    git -C "$dir" rebase _sideA >/dev/null 2>&1
+    git -C "$dir" rebase _sideA >/dev/null 2>&1 || true
 }
 
 # stop_a_cherry_pick_in DIR -- leave worktree DIR paused mid cherry-pick sequence on a conflict.
@@ -225,7 +225,7 @@ stop_a_cherry_pick_in() {
     printf 'z\n'       > "$dir/_z.txt"; git -C "$dir" add _z.txt; git -C "$dir" commit -qam _tB
     git -C "$dir" checkout -q _base
     printf 'baseX\n'  >> "$dir/_q.txt"; git -C "$dir" commit -qam _bx
-    git -C "$dir" cherry-pick _topic~1 _topic >/dev/null 2>&1
+    git -C "$dir" cherry-pick _topic~1 _topic >/dev/null 2>&1 || true
 }
 
 # stop_a_revert_in DIR -- leave worktree DIR paused mid revert sequence on a conflict. Reverting
@@ -236,7 +236,7 @@ stop_a_revert_in() {
     git -C "$dir" checkout -q -b _revbranch
     printf 'A\n' > "$dir/_v.txt"; git -C "$dir" add _v.txt; git -C "$dir" commit -qm _rA
     printf 'B\n' > "$dir/_v.txt"; git -C "$dir" commit -qam _rB
-    git -C "$dir" revert --no-edit HEAD~1 HEAD >/dev/null 2>&1
+    git -C "$dir" revert --no-edit HEAD~1 HEAD >/dev/null 2>&1 || true
 }
 
 # Print the N'th (1-based) NUL-terminated record from stdin; prints nothing when there

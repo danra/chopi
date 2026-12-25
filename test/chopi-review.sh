@@ -85,7 +85,8 @@ queue_patch_into() {
     cp "$against/$file" "$scratch/a/$file"
     cp "$against/$file" "$scratch/b/$file"
     printf '%s\n' "$line" >> "$scratch/b/$file"
-    ( cd "$scratch" && git diff --no-index --no-prefix -- "a/$file" "b/$file" ) \
+    # git diff exits 1 on any difference.
+    ( cd "$scratch" && { git diff --no-index --no-prefix -- "a/$file" "b/$file" || [ $? -eq 1 ]; } ) \
         | queue_raw_patch "$slug" "$into" "$slug"
 }
 
@@ -131,7 +132,7 @@ creating_diff() {
 answers() {
     local given=("$@") last="s"
     [ "$#" -gt 0 ] && last="${given[$# - 1]}"
-    { [ "$#" -eq 0 ] || printf '%s\n' "${given[@]}"; yes "$last"; } 2>/dev/null
+    { [ "$#" -eq 0 ] || printf '%s\n' "${given[@]}"; yes "$last" || true; } 2>/dev/null
 }
 
 # Run a command with the suite's HOME. CHOPI_DIR is unset explicitly, since the suite itself may
@@ -142,7 +143,7 @@ with_test_env() {
 
 # The same, under a pty, with the pty's CRs stripped.
 under_pty() {
-    with_test_env script -q /dev/null "$@" 2>&1 | tr -d '\r'
+    { with_test_env script -q /dev/null "$@" 2>&1 || true; } | tr -d '\r'
 }
 
 # Output TEXT with git's diff colors dropped, for assertions about what a review says rather than
