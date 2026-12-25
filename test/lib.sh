@@ -319,6 +319,9 @@ summary() {
     [ "$fail" -eq 0 ]
 }
 
+# skip REASON -- end a test that can't run here, as passed
+skip() { arity 1; local reason="$1"; echo "SKIP: $reason"; finished=yes; exit 0; }
+
 # require_finished -- fail a test that stops before it finished, saying where; for its EXIT trap.
 # Without it, errexit ends a test without a word, and bash 3.2 even exits 0 when, with errexit on, a
 # script that has an EXIT trap dies of an unset variable or of a file it can't source.

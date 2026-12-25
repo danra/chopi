@@ -43,8 +43,6 @@ OTHER_DENIED_HOST="www.wikipedia.org"  # never allowed -> stays refused across t
 # ---------------------------------------------------------------------------
 # Skip guard -- print why and exit 0 (never fail) when prerequisites are absent.
 # ---------------------------------------------------------------------------
-skip() { arity 1; local reason="$1"; echo "SKIP: $reason"; finished=yes; exit 0; }
-
 [ "$(uname -s)" = "Darwin" ] || skip "not macOS (the sandbox needs Seatbelt/safehouse)"
 for t in safehouse jq alerter nc caddy git gh; do
     command -v "$t" >/dev/null 2>&1 || skip "missing required tool on PATH: $t"
