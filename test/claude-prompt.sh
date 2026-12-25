@@ -50,7 +50,7 @@ assert_not_contains "$listed" "No safe write targets" "  -> in place of the none
 # ---------------------------------------------------------------------------
 echo "claude_argv_with_chopi_prompt"
 # ---------------------------------------------------------------------------
-set +euo pipefail
+set +e
 
 claude_argv_with_chopi_prompt /wd "" claude -p hi
 assert_eq "${CLAUDE_ARGV_WITH_CHOPI_PROMPT[0]}" claude "keeps the command first"

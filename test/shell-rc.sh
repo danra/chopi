@@ -56,7 +56,7 @@ assert_eq "$(HOME=/h SHELL='' shell_rc_file)"                   ""         "an e
 # ---------------------------------------------------------------------------
 echo "lookup of this chopi clone's PATH line in the rc file"
 # ---------------------------------------------------------------------------
-set +euo pipefail
+set +e
 
 file="$(rc_fixture "$CHOPI_PATH_LINE"$'\n')"
 file_has_line "$file" "$CHOPI_PATH_LINE"

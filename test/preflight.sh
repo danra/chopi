@@ -44,7 +44,7 @@ header "test/preflight.sh -- unit tests preflight checks"
 # ---------------------------------------------------------------------------
 echo "is_path_within (workspace-overlap predicate)"
 # ---------------------------------------------------------------------------
-set +euo pipefail
+set +e
 
 assert_within() {
     arity 3
