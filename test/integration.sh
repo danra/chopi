@@ -455,7 +455,7 @@ out="$(chopi_t /bin/sh -c "cat '$outside/secret.txt' && echo READ_OK || echo REA
 assert_not_contains "$out" "$secret"               "read OUTSIDE the workspace is denied (no secret leaks)"
 assert_contains     "$out" "READ_FAIL"             "  -> and the read itself fails"
 
-chopi_t /bin/sh -c "echo x > '$outside/evil.txt'" >/dev/null 2>&1
+assert_fail chopi_t /bin/sh -c "echo x > '$outside/evil.txt'"
 assert_absent "$outside/evil.txt" "write OUTSIDE the workspace is denied (no file created)"
 
 out="$(chopi_t /bin/sh -c "cat '$repo/.internal/preflight.sh' && echo READ_OK || echo READ_FAIL" 2>/dev/null)"
@@ -1262,7 +1262,7 @@ assert_eq "$workdir" "$gitrepo_real"                    "the command runs with t
 out="$(chopi_main /bin/sh -c "cat '$nested_wt/nested.txt' && echo READ_OK || echo READ_FAIL" 2>/dev/null)"
 assert_not_contains "$out" "NESTED_ONLY_MARKER"   "a nested sibling worktree's files are NOT readable"
 assert_contains     "$out" "READ_FAIL"             "  -> and that read fails"
-chopi_main /bin/sh -c "echo x > '$nested_wt/evil.txt'" >/dev/null 2>&1
+assert_fail chopi_main /bin/sh -c "echo x > '$nested_wt/evil.txt'"
 assert_absent "$nested_wt/evil.txt" "a write into a nested sibling worktree is denied (no file created)"
 out="$(chopi_main /bin/sh -c "cat '$external_wt/ext.txt' && echo READ_OK || echo READ_FAIL" 2>/dev/null)"
 assert_not_contains "$out" "EXTERNAL_ONLY_MARKER"  "an external worktree's files are NOT readable (safehouse's read grant is undone)"
@@ -1330,14 +1330,14 @@ assert_absent "$gitrepo_real/mp1.txt" "  -> the excluded file is really pruned f
 out="$(chopi_main /bin/sh -c "printf '/*\n' > '$sparse_checkout' && git sparse-checkout reapply && test -f mp1.txt && rm '$sparse_checkout' && echo RESTORE_OK" 2>/dev/null)"
 assert_contains "$out" "RESTORE_OK"                "  -> widening the patterns restores it, and the file is removable"
 git -C "$gitrepo" config --unset core.sparseCheckout
-chopi_main /bin/sh -c "echo '* filter=evil' > '$shared_git/info/attributes'" >/dev/null 2>&1
+assert_fail chopi_main /bin/sh -c "echo '* filter=evil' > '$shared_git/info/attributes'"
 assert_absent "$shared_git/info/attributes" "writing the shared .git/info/attributes is denied (no file created)"
 
 # Verify exec surface is set to read-only
 config_before="$(cat "$shared_git/config")"
-chopi_main /bin/sh -c "echo pwn > '$shared_git/hooks/post-commit'" >/dev/null 2>&1
+assert_fail chopi_main /bin/sh -c "echo pwn > '$shared_git/hooks/post-commit'"
 assert_absent "$shared_git/hooks/post-commit" "planting a hook in the shared .git/hooks is denied (no file created)"
-chopi_main git config core.hooksPath /tmp/evil >/dev/null 2>&1
+assert_fail chopi_main git config core.hooksPath /tmp/evil
 assert_eq "$(cat "$shared_git/config")" "$config_before" \
                                                    "the shared .git/config cannot be written from the sandbox"
 
@@ -1347,15 +1347,15 @@ out="$(chopi_main /bin/sh -c 'cd submod && echo more >> sub.txt && git add sub.t
 assert_contains "$out" "SUBCOMMIT_OK"              "a commit inside the main tree's submodule succeeds"
 main_sub_gitdir="$(realpath "$(git -C "$submod" rev-parse --absolute-git-dir)")"
 main_sub_dotgit_before="$(cat "$submod_dotgit")"
-chopi_main /bin/sh -c "echo 'gitdir: /tmp/evil' > '$submod_dotgit'" >/dev/null 2>&1
-chopi_main /bin/sh -c "echo pwn > '$main_sub_gitdir/hooks/post-checkout'"          >/dev/null 2>&1
+assert_fail chopi_main /bin/sh -c "echo 'gitdir: /tmp/evil' > '$submod_dotgit'"
+assert_fail chopi_main /bin/sh -c "echo pwn > '$main_sub_gitdir/hooks/post-checkout'"
 assert_eq "$(cat "$submod_dotgit")" "$main_sub_dotgit_before" \
                                                    "the submodule's .git pointer file cannot be rewritten from the sandbox"
 assert_absent "$main_sub_gitdir/hooks/post-checkout" "planting a hook in the submodule's gitdir is denied (no file created)"
 
 # A sibling worktree's admin dir stays unwritable (only holes for the MAIN checkout
 # state were poked).
-chopi_main /bin/sh -c "echo x > '$nested_wt_admin/config.worktree'" >/dev/null 2>&1
+assert_fail chopi_main /bin/sh -c "echo x > '$nested_wt_admin/config.worktree'"
 if [ -s "$nested_wt_admin/config.worktree" ]; then
     bad "writing a sibling worktree's admin dir is denied (file must stay empty/absent)"
 else
@@ -1388,16 +1388,16 @@ assert_not_contains "$out" "ROOT_ONLY_MARKER"      "the superproject's working f
 assert_contains     "$out" "READ_FAIL"             "  -> and that read fails"
 out="$(chopi_sub /bin/sh -c "cat '$shared_git/config' >/dev/null 2>&1 && echo READ_OK || echo READ_FAIL" 2>/dev/null)"
 assert_contains     "$out" "READ_FAIL"             "the superproject's .git/config is NOT readable"
-chopi_sub /bin/sh -c "echo x > '$gitrepo_real/super-evil.txt'" >/dev/null 2>&1
+assert_fail chopi_sub /bin/sh -c "echo x > '$gitrepo_real/super-evil.txt'"
 assert_absent "$gitrepo_real/super-evil.txt" "a write into the superproject's tree is denied (no file created)"
 
 # The submodule's own exec surface: its .git pointer file, the module config, the
 # module hooks/ -- all repointable-into-unsandboxed-execution, all read-only.
 sub_dotgit_before="$(cat "$submod_dotgit")"
 sub_cfg_before="$(cat "$sub_main_gitdir/config")"
-chopi_sub /bin/sh -c "echo 'gitdir: /tmp/evil' > '$submod_dotgit'" >/dev/null 2>&1
-chopi_sub git config core.hooksPath /tmp/evil >/dev/null 2>&1
-chopi_sub /bin/sh -c "echo pwn > '$sub_main_gitdir/hooks/post-commit'" >/dev/null 2>&1
+assert_fail chopi_sub /bin/sh -c "echo 'gitdir: /tmp/evil' > '$submod_dotgit'"
+assert_fail chopi_sub git config core.hooksPath /tmp/evil
+assert_fail chopi_sub /bin/sh -c "echo pwn > '$sub_main_gitdir/hooks/post-commit'"
 assert_eq "$(cat "$submod_dotgit")" "$sub_dotgit_before" \
                                                    "the submodule's .git pointer file cannot be rewritten from the sandbox"
 assert_eq "$(cat "$sub_main_gitdir/config")" "$sub_cfg_before" \
@@ -1409,7 +1409,7 @@ assert_absent "$sub_main_gitdir/hooks/post-commit" "planting a hook in the modul
 out="$(chopi_sub /bin/sh -c 'cd nested && echo more >> nested.txt && git add nested.txt && git -c user.email=w@t.t -c user.name=w commit -q -m subnested && echo NESTEDCOMMIT_OK' 2>/dev/null)"
 assert_contains "$out" "NESTEDCOMMIT_OK"           "a commit in the submodule's own nested submodule succeeds"
 nested_gd="$(realpath "$(git -C "$submod/nested" rev-parse --absolute-git-dir)")"
-chopi_sub /bin/sh -c "echo pwn > '$nested_gd/hooks/post-commit'" >/dev/null 2>&1
+assert_fail chopi_sub /bin/sh -c "echo pwn > '$nested_gd/hooks/post-commit'"
 assert_absent "$nested_gd/hooks/post-commit" "planting a hook in the nested submodule's gitdir is denied (no file created)"
 
 
@@ -1427,8 +1427,8 @@ out="$(chopi_sgd /bin/sh -c 'echo CHG > ./sgd.txt && git add sgd.txt && git comm
 assert_contains "$out" "COMMIT_OK"                 "a commit at a separate-git-dir root succeeds (detached gitdir writable on data paths)"
 
 sgd_dotgit_before="$(cat "$sgd_dotgit")"
-chopi_sgd /bin/sh -c "echo 'gitdir: /tmp/evil' > '$sgd_dotgit'" >/dev/null 2>&1
-chopi_sgd /bin/sh -c "echo pwn > '$sgdgit_real/hooks/post-commit'" >/dev/null 2>&1
+assert_fail chopi_sgd /bin/sh -c "echo 'gitdir: /tmp/evil' > '$sgd_dotgit'"
+assert_fail chopi_sgd /bin/sh -c "echo pwn > '$sgdgit_real/hooks/post-commit'"
 assert_eq "$(cat "$sgd_dotgit")" "$sgd_dotgit_before" \
                                                    "the root's .git pointer file cannot be rewritten from the sandbox"
 assert_absent "$sgdgit_real/hooks/post-commit" "planting a hook in the detached gitdir is denied (no file created)"
@@ -1476,7 +1476,7 @@ assert_contains     "$out" "READ_FAIL"             "  -> and that read fails"
 out="$(chopi_wt /bin/sh -c "stat -f '%z' '$root_only' >/dev/null 2>&1 && echo STAT_OK || echo STAT_FAIL" 2>/dev/null)"
 assert_contains     "$out" "STAT_FAIL"             "the root repo's file METADATA is not readable either"
 # ...and unwritable.
-chopi_wt /bin/sh -c "echo x > '$gitrepo_real/root-evil.txt'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo x > '$gitrepo_real/root-evil.txt'"
 assert_absent "$gitrepo_real/root-evil.txt" "a write into the root repo's working tree is denied"
 
 # A sibling worktree nested under the repo root is unreadable.
@@ -1484,7 +1484,7 @@ out="$(chopi_wt /bin/sh -c "cat '$nested_wt/nested.txt' && echo READ_OK || echo 
 assert_not_contains "$out" "NESTED_ONLY_MARKER"   "a sibling worktree's working files are NOT readable"
 assert_contains     "$out" "READ_FAIL"             "  -> and that read fails"
 # ...and unwritable.
-chopi_wt /bin/sh -c "echo x > '$nested_wt/nested-evil.txt'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo x > '$nested_wt/nested-evil.txt'"
 assert_absent "$nested_wt/nested-evil.txt" "a write into a sibling worktree is denied"
 
 # An external worktree is unreadable too.
@@ -1492,7 +1492,7 @@ out="$(chopi_wt /bin/sh -c "cat '$external_wt/ext.txt' && echo READ_OK || echo R
 assert_not_contains "$out" "EXTERNAL_ONLY_MARKER"  "an external (outside-the-repo) worktree's files are NOT readable"
 assert_contains     "$out" "READ_FAIL"             "  -> and that read fails"
 # ...and unwritable.
-chopi_wt /bin/sh -c "echo x > '$external_wt/ext-evil.txt'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo x > '$external_wt/ext-evil.txt'"
 assert_absent "$external_wt/ext-evil.txt" "a write into an external worktree is denied"
 
 # A Claude context file above the repo root stays readable from the worktree (e.g. a developer-dir
@@ -1598,23 +1598,23 @@ assert_eq "$out" "REUSED"                          "re-running --worktree reuses
 # -- The shared .git is READABLE but code-execution paths are NOT WRITABLE ---------------
 config_before="$(cat "$shared_git/config")"
 
-chopi_wt /bin/sh -c "echo pwn > '$shared_git/hooks/post-checkout'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo pwn > '$shared_git/hooks/post-checkout'"
 assert_absent "$shared_git/hooks/post-checkout" "planting a hook in the shared .git/hooks is denied (no file created)"
 
 # `git config` from the linked worktree targets the shared .git/config (no
 # extensions.worktreeConfig here), so it is denied and the file stays byte-identical.
-chopi_wt git config core.hooksPath /tmp/evil >/dev/null 2>&1
+assert_fail chopi_wt git config core.hooksPath /tmp/evil
 
 # An [include]/[includeIf] path= in a pre-existing config could point at any of these;
 # leaving them writable would reopen the hole. All are under the default write-deny.
-chopi_wt /bin/sh -c "echo x > '$shared_git/config.local'"    >/dev/null 2>&1
-chopi_wt /bin/sh -c "echo '* filter=evil' > '$shared_git/info/attributes'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo x > '$shared_git/config.local'"
+assert_fail chopi_wt /bin/sh -c "echo '* filter=evil' > '$shared_git/info/attributes'"
 for f in config.local info/attributes; do
     assert_absent "$shared_git/$f" "writing shared .git/$f is denied (no file created)"
 done
 
 # A sibling worktree's admin dir is denied
-chopi_wt /bin/sh -c "echo x > '$nested_wt_admin/config.worktree'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo x > '$nested_wt_admin/config.worktree'"
 if [ -s "$nested_wt_admin/config.worktree" ]; then
     bad "writing a sibling worktree's admin dir is denied (file must stay empty/absent)"
 else
@@ -1626,8 +1626,8 @@ wt_dotgit="$nested_wt2/.git"
 wt_commondir="$nested_wt2_admin/commondir"
 dotgit_before="$(cat "$wt_dotgit")"
 commondir_before="$(cat "$wt_commondir")"
-chopi_wt /bin/sh -c "echo 'gitdir: /tmp/evil-admin' > '$wt_dotgit'"   >/dev/null 2>&1
-chopi_wt /bin/sh -c "echo '/tmp/evil-common' > '$wt_commondir'"       >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo 'gitdir: /tmp/evil-admin' > '$wt_dotgit'"
+assert_fail chopi_wt /bin/sh -c "echo '/tmp/evil-common' > '$wt_commondir'"
 assert_eq "$(cat "$wt_dotgit")" "$dotgit_before" \
                                                    "the worktree's own .git pointer file cannot be rewritten from the sandbox"
 assert_eq "$(cat "$wt_commondir")" "$commondir_before" \
@@ -1639,9 +1639,9 @@ for sub_main_wt in "$nested_wt2_sub" "$nested_wt2_sub/nested"; do
     sub_gitdir="$(realpath "$(git -C "$sub_main_wt" rev-parse --absolute-git-dir 2>/dev/null)" 2>/dev/null)"
     sub_dotgit_before="$(cat "$sub_main_wt/.git")"
     sub_config_before="$(cat "$sub_gitdir/config")"
-    chopi_wt /bin/sh -c "echo 'gitdir: /tmp/evil' > '$sub_main_wt/.git'"    >/dev/null 2>&1
-    chopi_wt /bin/sh -c "printf '[core]\n' > '$sub_gitdir/config'"              >/dev/null 2>&1
-    chopi_wt /bin/sh -c "echo pwn > '$sub_gitdir/hooks/post-checkout'"          >/dev/null 2>&1
+    assert_fail chopi_wt /bin/sh -c "echo 'gitdir: /tmp/evil' > '$sub_main_wt/.git'"
+    assert_fail chopi_wt /bin/sh -c "printf '[core]\n' > '$sub_gitdir/config'"
+    assert_fail chopi_wt /bin/sh -c "echo pwn > '$sub_gitdir/hooks/post-checkout'"
     assert_eq "$(cat "$sub_main_wt/.git")" "$sub_dotgit_before" \
                                                    "submodule '$sub_rel': its .git pointer file cannot be rewritten from the sandbox"
     assert_eq "$(cat "$sub_gitdir/config")" "$sub_config_before" \
