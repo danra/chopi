@@ -53,20 +53,10 @@ CHOPI_RUN_DIR="$TMPDIR"
 
 header "End-to-end GitHub relay test"
 
-if ! command -v caddy >/dev/null 2>&1; then
-    echo "  SKIP: caddy not installed (brew install caddy)"
-    exit 0
-fi
-
-if ! command -v gh >/dev/null 2>&1; then
-    echo "  SKIP: gh not installed (brew install gh) -- the API checks drive the real gh binary"
-    exit 0
-fi
-
-if [ ! -x "$SMOKESCREEN_BIN" ]; then
-    echo "  SKIP: proxy binary not built at $SMOKESCREEN_BIN (run: make build)"
-    exit 0
-fi
+command -v caddy >/dev/null 2>&1 || skip "caddy not installed (brew install caddy)"
+command -v gh >/dev/null 2>&1 \
+    || skip "gh not installed (brew install gh) -- the API checks drive the real gh binary"
+[ -x "$SMOKESCREEN_BIN" ] || skip "proxy binary not built at $SMOKESCREEN_BIN (run: make build)"
 
 RENDER="$CHOPI_DIR/.internal/github-relays-caddyfile.sh"
 WORK="$(mktemp -d "$TMPDIR/chopi-github-relay-test.XXXXXX")"
@@ -129,11 +119,7 @@ export GIT_TERMINAL_PROMPT=0
 TOKEN="$(resolve_gh_token)"
 
 if [ -n "${ALLOW_REPO:-}" ]; then
-    if [ -z "$TOKEN" ]; then
-        echo "  SKIP: ALLOW_REPO is set but no GitHub token is available (set GH_TOKEN or run 'gh auth login')."
-        echo "        the relays' config render refuses a populated allowlist without a token, so there is no config to smoke-test."
-        exit 0
-    fi
+    [ -n "$TOKEN" ] || skip "ALLOW_REPO is set but no GitHub token is available (set GH_TOKEN or run 'gh auth login'): the relays' config render refuses a populated allowlist without one"
     allow=("${ALLOW_REPO%%/*}/*")
 else
     allow=()
