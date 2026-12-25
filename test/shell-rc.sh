@@ -17,7 +17,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 header "test/shell-rc.sh -- unit tests for the shell startup file helpers"
 
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # A fixture rc file holding CONTENT; prints its path.
 rc_fixture() {

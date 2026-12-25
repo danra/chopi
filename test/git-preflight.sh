@@ -16,7 +16,7 @@ git_preflight_sh="$repo/.internal/git-preflight.sh"
 
 # Exported so the scripts under test leave their temporaries here too.
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # Isolate git from the developer's config so the fixtures are reproducible.
 isolate_git_config

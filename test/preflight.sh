@@ -30,7 +30,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Exported so the scripts under test leave their temporaries here too.
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 # A run dir of the test's own, not the user's: util.sh derives PROXY_RUN_DIR from it.
 CHOPI_RUN_DIR="$TMPDIR/chopi"
 

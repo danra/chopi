@@ -19,7 +19,7 @@ cleanup_sh="$repo/.internal/git-protect-cleanup.sh"
 run_cleanup() { local dir="$1"; ( cd "$dir" && "$cleanup_sh" ); }
 
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # Isolate git from the developer's config so the fixtures are reproducible.
 isolate_git_config

@@ -13,7 +13,7 @@ set +e
 header "test/lead-group.sh -- unit tests for .internal/util.sh's lead_group"
 
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # Each lead_group runs bare in a shell with `set -euo pipefail`: a failing command lead_group leaves
 # unguarded would end it there, skipping the rest of its work.

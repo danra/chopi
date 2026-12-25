@@ -12,7 +12,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 header "test/claude-prompt.sh -- unit tests for chopi's addition to claude's prompt"
 
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 chopi_claude_prompt="$(chopi_prompt_document "")"   # as a session with no safe write targets gets it
 

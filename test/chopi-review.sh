@@ -16,7 +16,7 @@ header "test/chopi-review.sh -- unit tests for reviewing and applying queued pat
 
 TMPDIR="$(mktemp -d)"; export TMPDIR
 TMPDIR="$(cd "$TMPDIR" && pwd -P)"
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # The queue root is $HOME-derived, so point HOME into the temp dir before sourcing the lib: the
 # suite's own calls and the command under test then resolve the same root, and never the

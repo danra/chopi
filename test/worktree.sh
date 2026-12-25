@@ -17,7 +17,7 @@ default_sandbox_cfg="$repo/config/templates/sandbox.template.sh"
 
 # Exported so the scripts under test leave their temporaries here too.
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # Outputs worktree path after running
 run_worktree_in_dir() {

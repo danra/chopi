@@ -20,7 +20,7 @@ GITHUB_RELAY_PORT=24761   # any port: a session's is picked when its proxy start
 relay="http://127.0.0.1:$GITHUB_RELAY_PORT"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/chopi-github-relay-reroute.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "$WORK"; require_finished' EXIT
 
 echo "-- github_relay_git_config --"
 cfg="$(github_relay_git_config "$GITHUB_RELAY_PORT")"

@@ -9,7 +9,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 TMPDIR="$(mktemp -d)"; export TMPDIR
 # The sandbox resolves paths through the /var symlink, so canonicalize before comparing.
 TMPDIR="$(cd "$TMPDIR" && pwd -P)"
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 # A run dir of the test's own, not the developer's: util.sh derives PROXY_RUN_DIR from it.
 CHOPI_RUN_DIR="$TMPDIR/chopi-run"
 

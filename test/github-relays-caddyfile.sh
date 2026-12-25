@@ -12,7 +12,7 @@ _test_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 RENDER="$CHOPI_DIR/.internal/github-relays-caddyfile.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/chopi-github-relay.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "$WORK"; require_finished' EXIT
 
 # extract_re FILE MATCHER -- the regex from a "@MATCHER path_regexp <re>" line
 extract_re() { arity 2; local file="$1" matcher="$2"; grep -E "@$matcher path_regexp " "$file" | sed -E 's/.*path_regexp //'; }

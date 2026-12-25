@@ -11,7 +11,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 header "test/lib-test.sh -- unit tests for the tests' shared utilities"
 
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # run_test -- run a test made of the setup lines each test in this dir starts with, then the lines
 # on stdin. Leaves its output in `out` and its exit status in `st`.
@@ -24,7 +24,7 @@ set -euo pipefail
 . "$repo/.internal/util.sh"
 . "$repo/test/lib.sh"
 TMPDIR="\$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "\$TMPDIR"' EXIT
+trap 'rm -rf "\$TMPDIR"; require_finished' EXIT
 EOF
         cat
     } > "$script"

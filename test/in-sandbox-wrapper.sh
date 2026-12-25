@@ -24,7 +24,7 @@ WRAP="$repo/.internal/in-sandbox-wrapper.sh"
 
 # Exported so the scripts under test leave their temporaries here too.
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # The wrapper's `env bash` finds macOS's bash 3.2 in a session whose PATH holds no newer bash: run
 # it on that here, so a newer bash's features fail here as they would in such a session.

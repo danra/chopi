@@ -13,7 +13,7 @@ header "test/install.sh -- unit tests for install.sh's option parsing"
 install_sh="$repo/install.sh"
 
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 fixture_home="$TMPDIR/home"; mkdir -p "$fixture_home"
 

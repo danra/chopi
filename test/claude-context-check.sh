@@ -19,7 +19,7 @@ header "test/claude-context-check.sh -- unit tests for the in-sandbox Claude-con
 
 # Exported so any temporaries land here too.
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 NL=$'\n'
 

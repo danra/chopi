@@ -13,7 +13,7 @@ header "test/claude-context-reads.sh -- unit tests for the Claude context read p
 
 # Exported so any temporaries land here too.
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # Emit the profile for RUN_DIR and print its contents.
 claude_context_reads_profile() {

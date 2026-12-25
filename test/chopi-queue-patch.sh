@@ -14,7 +14,7 @@ TMPDIR="$(mktemp -d)"
 # The script's realpath resolves through the /var symlink, so canonicalize before composing
 # the paths the assertions expect.
 TMPDIR="$(cd "$TMPDIR" && pwd -P)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # Point HOME inside TMPDIR to avoid touching the real ~/.chopi.
 HOME="$TMPDIR/home"; export HOME

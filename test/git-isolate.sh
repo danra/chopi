@@ -16,7 +16,7 @@ protect_sh="$repo/.internal/git-protect.sh"
 
 # Exported so the scripts under test leave their temporaries here too.
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # Gets isolation profile path
 isolate_in() {

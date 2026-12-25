@@ -27,7 +27,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 # alike.
 TMPDIR="$(mktemp -d)"; export TMPDIR
 CHOPI_RUN_DIR="$(cd "$TMPDIR" && pwd -P)"; export CHOPI_RUN_DIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 . "$repo/.internal/util.sh"
 . "$repo/.internal/codex-prompt.sh"
@@ -43,7 +43,7 @@ OTHER_DENIED_HOST="www.wikipedia.org"  # never allowed -> stays refused across t
 # ---------------------------------------------------------------------------
 # Skip guard -- print why and exit 0 (never fail) when prerequisites are absent.
 # ---------------------------------------------------------------------------
-skip() { arity 1; local reason="$1"; echo "SKIP: $reason"; exit 0; }
+skip() { arity 1; local reason="$1"; echo "SKIP: $reason"; finished=yes; exit 0; }
 
 [ "$(uname -s)" = "Darwin" ] || skip "not macOS (the sandbox needs Seatbelt/safehouse)"
 for t in safehouse jq alerter nc caddy git gh; do
@@ -66,7 +66,7 @@ base="$(mktemp -d "$vartmp/chopi-itest.XXXXXX")" || { echo "error: mktemp failed
 # The background sessions below each run while a dir of theirs in the workspace exists, so removing
 # the fixtures ends any still running: they ignore INT, as background commands here do. They, and
 # their proxies, are then waited for.
-trap 'rm -rf "$base" "$TMPDIR"; wait' EXIT
+trap 'rm -rf "$base" "$TMPDIR"; wait; require_finished' EXIT
 # A rename or hard link from TMPDIR into the workspace must succeed or fail by the sandbox alone:
 # across volumes, it fails with EXDEV whatever the sandbox allows, and a check that it is refused
 # would pass with the deny gone.
