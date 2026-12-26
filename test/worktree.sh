@@ -218,7 +218,7 @@ assert_absent "$repoB/.worktrees/envsafe" "  -> and no worktree is created"
 for v in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
          GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR \
          GIT_REFERENCE_BACKEND; do
-    out="$(cd "$repoB" && env "$v=$TMPDIR/bogus" "$worktree_sh" envone 2>&1)"; st=$?
+    out="$(in_dir "$repoB" env "$v=$TMPDIR/bogus" "$worktree_sh" envone 2>&1)"; st=$?
     assert_nonzero "$st" "$v alone is refused"
     assert_contains "$out" "$v" "  -> and named in the error"
 done
@@ -409,7 +409,7 @@ repoF="$TMPDIR/repoF"; make_repo "$repoF"
 env "${allow_git_file_protocol[@]}" git -C "$repoF" submodule add -q "$sub" thesub 2>/dev/null
 git -C "$repoF" commit -q -m 'add submodule'
 
-out="$(cd "$repoF" && env "${allow_git_file_protocol[@]}" "$worktree_sh" --config "$default_sandbox_cfg" feat 2>/dev/null | tr -d '\0')"; st=$?
+out="$(in_dir "$repoF" env "${allow_git_file_protocol[@]}" "$worktree_sh" --config "$default_sandbox_cfg" feat 2>/dev/null | tr -d '\0')"; st=$?
 assert_zero "$st" "create with a nested submodule exits zero"
 sub_wt="$repoF/.worktrees/feat"
 assert_eq "$(cat "$sub_wt/thesub/sub-file.txt" 2>/dev/null)" "SUB_MARKER" \

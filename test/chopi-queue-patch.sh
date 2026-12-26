@@ -151,7 +151,7 @@ assert_not_contains "$(cat "$guidelines_slot/say-hello.patch")" 'old mode' \
     "  -> keeping the file's own mode: the draft's bits propose nothing"
 
 printf 'relatively\n' > "$TMPDIR/draft-rel"
-(cd "$guidelines" && "$queue_patch" -s 'Relative paths work' Guidelines.md "$TMPDIR/draft-rel") \
+in_dir "$guidelines" "$queue_patch" -s 'Relative paths work' Guidelines.md "$TMPDIR/draft-rel" \
     >/dev/null 2>&1; st=$?
 assert_zero "$st" "a relative FILE resolves against the working directory"
 assert_present "$guidelines_slot/relative-paths-work.patch" "  -> landing in the same slot"

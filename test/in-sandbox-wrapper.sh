@@ -95,7 +95,7 @@ assert_eq "$out" "2|user.key=uservalue|gc.auto=0" \
 # already in the environment.
 tmp="$(mktemp -d)"
 git init -q "$tmp/r"
-out="$(cd "$tmp/r" && env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=chopi.t GIT_CONFIG_VALUE_0=preexisting \
+out="$(in_dir "$tmp/r" env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=chopi.t GIT_CONFIG_VALUE_0=preexisting \
     "$WRAP" "$cleanup_script" chopi.t=appended -- git config chopi.t)"
 assert_eq "$out" "appended" "git resolves a conflicting single-valued key to the APPENDED entry"
 
@@ -226,15 +226,15 @@ printf '#!/bin/sh\necho RAN\n' > "$gate_dir/claude"
 chmod +x "$gate_dir/claude"
 
 both=""; rc=0
-both="$( (cd "$gate_dir/ws" && scrubbed CHOPI_TEST_DENY="$gate_real/notes.md" \
-    "$gate_dir/lib/wrapper.sh" "$cleanup_script" -- "$gate_dir/claude") 2>&1 )" || rc=$?
+both="$(in_dir "$gate_dir/ws" scrubbed CHOPI_TEST_DENY="$gate_real/notes.md" \
+    "$gate_dir/lib/wrapper.sh" "$cleanup_script" -- "$gate_dir/claude" 2>&1)" || rc=$?
 assert_nonzero      "$rc"                         "claude is refused while a context @-import is unreadable"
 assert_contains     "$both" "$gate_real/notes.md" "  -> listing the denied import"
 assert_not_contains "$both" "RAN"                 "  -> and does not run"
 
 out=""; rc=0
-out="$( (cd "$gate_dir/ws" && scrubbed CHOPI_TEST_DENY="$gate_real/notes.md" \
-    "$gate_dir/lib/wrapper.sh" "$cleanup_script" -- /bin/sh -c 'echo RAN') 2>&1 )" || rc=$?
+out="$(in_dir "$gate_dir/ws" scrubbed CHOPI_TEST_DENY="$gate_real/notes.md" \
+    "$gate_dir/lib/wrapper.sh" "$cleanup_script" -- /bin/sh -c 'echo RAN' 2>&1)" || rc=$?
 assert_zero     "$rc"        "any other command runs despite the unreadable @-import"
 assert_contains "$out" "RAN" "  -> the command itself runs"
 

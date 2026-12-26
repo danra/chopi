@@ -86,7 +86,7 @@ git -C "$repo_steered" worktree add -q -b steered_wt "$steered_wt"
 git -C "$repo_steered" config core.worktree "$steer_target"
 out="$(run_preflight_in_dir "$repo_steered")"; st=$?
 assert_nonzero "$st" "a core.worktree-steered main worktree is refused (non-zero exit)"
-outp="$(cd "$repo_steered" && "$git_preflight_sh" 2>/dev/null)"
+outp="$(in_dir "$repo_steered" "$git_preflight_sh" 2>/dev/null)"
 assert_eq "$outp" "" "  -> and the error goes to stderr, not stdout"
 
 # Linked worktrees are unaffected by the main config's core.worktree entry

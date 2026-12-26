@@ -97,6 +97,14 @@ assert_nonzero() {
     fi
 }
 
+# in_dir DIR COMMAND [ARGS...] -- run COMMAND from DIR
+in_dir() {
+    arity_min 2
+    local dir="$1"; shift
+    local command_with_args=("$@")
+    ( cd "$dir" && "${command_with_args[@]}" )
+}
+
 # assert_pid_exits PID MSG -- assert PID exits within ~3s, killing it if not, so a failure leaves no
 # stray behind.
 assert_pid_exits() {

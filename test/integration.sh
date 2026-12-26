@@ -697,14 +697,14 @@ echo "chopi refuses to run outside a git worktree root"
 # ---------------------------------------------------------------------------
 plain_dir="$base/plain"
 mkdir -p "$plain_dir"
-both="$( ( cd "$plain_dir" && "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN' ) 2>&1 )"; rc=$?
+both="$(in_dir "$plain_dir" "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN' 2>&1)"; rc=$?
 assert_nonzero      "$rc"                                      "chopi refuses to run in a non-git dir"
 assert_contains     "$both" "not the root of a git worktree"   "  -> naming the cause"
 assert_not_contains "$both" "RAN"                              "  -> and does not run the command"
 
 ws_subdir="$ws/subdir"
 mkdir -p "$ws_subdir"
-both="$( ( cd "$ws_subdir" && "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN' ) 2>&1 )"; rc=$?
+both="$(in_dir "$ws_subdir" "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN' 2>&1)"; rc=$?
 assert_nonzero      "$rc"                                      "chopi refuses to run in a subdir of a worktree"
 assert_has_line     "$both" "$(realpath "$ws")"                "  -> pointing at the enclosing worktree root"
 assert_not_contains "$both" "RAN"                              "  -> and does not run the command"
@@ -885,7 +885,7 @@ make_repo "$conflict_repo"
 # command-scope rewrite, so github git would leave the relay -- the in-sandbox wrapper must
 # refuse before running the command.
 git -C "$conflict_repo" config url."git@github.com:".insteadOf https://github.com/
-both="$( ( cd "$conflict_repo" && "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN' ) 2>&1 )"; rc=$?
+both="$(in_dir "$conflict_repo" "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN' 2>&1)"; rc=$?
 assert_nonzero  "$rc"                                            "chopi refuses at a worktree root when a competing insteadOf overrides the relay routing"
 assert_contains "$both" "overrides chopi's GitHub relay routing" "  -> with an informative error naming the cause"
 assert_not_contains "$both" "RAN"                                "  -> and does not run the command"
@@ -1707,12 +1707,12 @@ setup_marker="$base/setup-marker.txt"
 write_cfg "$wt_cfg" \
     "CHOPI_SAFEHOUSE_FLAGS=( --enable xcode )" \
     "CHOPI_WORKTREE_SETUP=( 'echo \"\$CHOPI_WORKTREE_NAME\" > \"$setup_marker\"' )"
-( cd "$gitrepo" && "$repo/bin/chopi" --worktree wtcfg --config "$wt_cfg" -- /bin/sh -c 'true' ) >/dev/null 2>&1
+in_dir "$gitrepo" "$repo/bin/chopi" --worktree wtcfg --config "$wt_cfg" -- /bin/sh -c 'true' >/dev/null 2>&1
 assert_eq "$(cat "$setup_marker" 2>/dev/null)" "wtcfg" \
     "a custom CHOPI_WORKTREE_SETUP command runs (unsandboxed) with CHOPI_WORKTREE_NAME set"
 
 # --worktree mode refuses a config without CHOPI_WORKTREE_SETUP
-out="$(cd "$gitrepo" && "$repo/bin/chopi" --worktree wtnone --config "$cfg" -- /bin/sh -c 'true' 2>&1)"; st=$?
+out="$(in_dir "$gitrepo" "$repo/bin/chopi" --worktree wtnone --config "$cfg" -- /bin/sh -c 'true' 2>&1)"; st=$?
 assert_contains "$out" "CHOPI_WORKTREE_SETUP" "--worktree refuses a config without CHOPI_WORKTREE_SETUP"
 assert_nonzero "$st" "  -> and exits non-zero"
 assert_absent "$gitrepo/.worktrees/wtnone" "  -> and no worktree is created"
@@ -1724,7 +1724,7 @@ assert_absent "$gitrepo/.worktrees/wtnone" "  -> and no worktree is created"
 #       refuse it.)
 repo_cfg="$gitrepo_real/wt-repo-cfg.sh"          # in the repo, outside the worktree
 write_cfg "$repo_cfg" --template "CHOPI_SAFEHOUSE_FLAGS=()"
-out="$(cd "$gitrepo" && "$repo/bin/chopi" --worktree nested_wt2 --config "$repo_cfg" -- /bin/sh -c 'echo CFG_OK' 2>&1)"; st=$?
+out="$(in_dir "$gitrepo" "$repo/bin/chopi" --worktree nested_wt2 --config "$repo_cfg" -- /bin/sh -c 'echo CFG_OK' 2>&1)"; st=$?
 assert_contains "$out" "CFG_OK"                    "a --config in the repo but outside the target worktree is allowed"
 assert_zero "$st" "  -> and the run succeeds"
 #   (b) A config INSIDE the target worktree is refused -- the sandboxed command has
@@ -1732,7 +1732,7 @@ assert_zero "$st" "  -> and the run succeeds"
 #       (Checking the invocation dir would miss it entirely.)
 inside_cfg="$nested_wt2/inside-cfg.sh"           # inside the worktree (writable by the command)
 write_cfg "$inside_cfg" --template "CHOPI_SAFEHOUSE_FLAGS=()"
-out="$(cd "$gitrepo" && "$repo/bin/chopi" --worktree nested_wt2 --config "$inside_cfg" -- /bin/sh -c 'echo NOPE' 2>&1)"; st=$?
+out="$(in_dir "$gitrepo" "$repo/bin/chopi" --worktree nested_wt2 --config "$inside_cfg" -- /bin/sh -c 'echo NOPE' 2>&1)"; st=$?
 assert_contains "$out" "is inside the workspace" "a --config inside the target worktree is refused"
 assert_not_contains "$out" "NOPE"                  "  -> and the command never runs"
 assert_nonzero "$st" "  -> and it exits non-zero"

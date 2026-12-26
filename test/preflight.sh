@@ -106,25 +106,25 @@ assert_nonzero "$st" "siblings do not overlap"
 # ---------------------------------------------------------------------------
 echo "preflight_initial (chopi/workspace directory overlap)"
 # ---------------------------------------------------------------------------
-out="$( cd "$repo" && preflight_initial 2>&1 )"; st=$?
+out="$(in_dir "$repo" preflight_initial 2>&1)"; st=$?
 assert_contains "$out" "overlaps chopi's own directory" "refuses when workspace IS chopi's dir"
 assert_nonzero "$st" "  -> and returns non-zero"
 
-out="$( cd "$repo/config" && preflight_initial 2>&1 )"
+out="$(in_dir "$repo/config" preflight_initial 2>&1)"
 assert_contains "$out" "overlaps chopi's own directory" "refuses when workspace is INSIDE chopi's dir"
 
-out="$( cd "$(dirname "$repo")" && preflight_initial 2>&1 )"
+out="$(in_dir "$(dirname "$repo")" preflight_initial 2>&1)"
 assert_contains "$out" "overlaps chopi's own directory" "refuses when workspace CONTAINS chopi's dir"
 
-out="$( cd "$repo" && CHOPI_ALLOW_SELF=1 preflight_initial 2>&1 )"
+out="$(CHOPI_ALLOW_SELF=1 in_dir "$repo" preflight_initial 2>&1)"
 assert_contains "$out" "warning:"          "CHOPI_ALLOW_SELF downgrades overlap to a warning"
 assert_contains "$out" "continuing anyway" "CHOPI_ALLOW_SELF proceeds past the overlap check"
 # stdout belongs to the sandboxed command (`chopi cmd > out`): the warning must not touch it.
-out="$( cd "$repo" && CHOPI_ALLOW_SELF=1 preflight_initial 2>/dev/null; echo end )"
+out="$(CHOPI_ALLOW_SELF=1 in_dir "$repo" preflight_initial 2>/dev/null; echo end)"
 assert_eq "$out" "end" "  -> and writes nothing to stdout"
 
 tmp="$(mktemp -d)"
-out="$( cd "$tmp" && preflight_initial 2>&1 )"
+out="$(in_dir "$tmp" preflight_initial 2>&1)"
 assert_not_contains "$out" "overlaps chopi's own directory" "non-overlapping workspace clears the overlap check"
 assert_not_contains "$out" "overlaps the proxy's run directory" "  -> and the run-dir overlap check"
 
@@ -222,25 +222,25 @@ echo "preflight_config_placement (custom --config must live outside the workspac
 work="$(mktemp -d)"
 cfg_inside="$work/sandbox.sh"; : > "$cfg_inside"
 
-out="$( cd "$work" && preflight_config_placement "$cfg_inside" "$work" 2>&1 )"; st=$?
+out="$(in_dir "$work" preflight_config_placement "$cfg_inside" "$work" 2>&1)"; st=$?
 assert_contains "$out" "is inside the workspace" "refuses a --config inside the workspace"
 assert_nonzero "$st" "  -> and returns non-zero"
 
 # A relative --config resolves against the current dir (the invocation dir), so entering
 # $work and naming it 'sandbox.sh' still lands inside the workspace.
-out="$( cd "$work" && preflight_config_placement sandbox.sh "$work" 2>&1 )"
+out="$(in_dir "$work" preflight_config_placement sandbox.sh "$work" 2>&1)"
 assert_contains "$out" "is inside the workspace" "refuses a relative --config that lands inside the workspace"
 
 mkdir -p "$work/sub"; : > "$work/sub/cfg.sh"
-out="$( cd "$work" && preflight_config_placement "$work/sub/cfg.sh" "$work" 2>&1 )"
+out="$(in_dir "$work" preflight_config_placement "$work/sub/cfg.sh" "$work" 2>&1)"
 assert_contains "$out" "is inside the workspace" "refuses a --config nested in a workspace subdir"
 
-out="$( cd "$work" && CHOPI_ALLOW_SELF=1 preflight_config_placement "$cfg_inside" "$work" 2>&1 )"
+out="$(CHOPI_ALLOW_SELF=1 in_dir "$work" preflight_config_placement "$cfg_inside" "$work" 2>&1)"
 assert_contains "$out" "warning:"          "CHOPI_ALLOW_SELF downgrades the --config overlap to a warning"
 assert_contains "$out" "continuing anyway" "CHOPI_ALLOW_SELF proceeds past the --config overlap check"
 
 cfg_outside="$(mktemp)"
-out="$( cd "$work" && preflight_config_placement "$cfg_outside" "$work" 2>&1 )"; st=$?
+out="$(in_dir "$work" preflight_config_placement "$cfg_outside" "$work" 2>&1)"; st=$?
 assert_not_contains "$out" "is inside the workspace" "a --config outside the workspace clears the overlap check"
 assert_zero "$st" "  -> and returns zero"
 
@@ -261,14 +261,14 @@ mkdir -p "$parent/wt"                                   # the "worktree" the com
 repo_cfg="$parent/repo-cfg.sh"; : > "$repo_cfg"         # in the parent, OUTSIDE wt
 
 # Verify no false positives
-out="$( cd "$parent" && preflight_config_placement "$repo_cfg" "$parent/wt" 2>&1 )"; st=$?
+out="$(in_dir "$parent" preflight_config_placement "$repo_cfg" "$parent/wt" 2>&1)"; st=$?
 assert_not_contains "$out" "is inside the workspace" "a config under the invocation dir but outside the workspace is allowed"
 assert_zero "$st" "  -> and returns zero"
 
 # Verify no false negatives
 inside_wt_cfg="$parent/wt/cfg.sh"; : > "$inside_wt_cfg"
 sibling="$(mktemp -d)"
-out="$( cd "$sibling" && preflight_config_placement "$inside_wt_cfg" "$parent/wt" 2>&1 )"; st=$?
+out="$(in_dir "$sibling" preflight_config_placement "$inside_wt_cfg" "$parent/wt" 2>&1)"; st=$?
 assert_contains "$out" "is inside the workspace" "a config inside the workspace is refused even when invoked from elsewhere"
 assert_nonzero "$st" "  -> and returns non-zero"
 
@@ -276,7 +276,7 @@ assert_nonzero "$st" "  -> and returns non-zero"
 # ---------------------------------------------------------------------------
 echo "preflight_config_placement argument handling"
 # ---------------------------------------------------------------------------
-out="$( cd "$work" && preflight_config_placement /no/such/dir/cfg.sh "$work" 2>&1 )"; st=$?
+out="$(in_dir "$work" preflight_config_placement /no/such/dir/cfg.sh "$work" 2>&1)"; st=$?
 assert_contains "$out" "cannot resolve --config" "a nonexistent --config path fails fast"
 assert_nonzero "$st" "  -> and returns non-zero"
 
