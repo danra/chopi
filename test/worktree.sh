@@ -205,11 +205,10 @@ assert_nonzero "$st" "  -> and exits non-zero"
 echo "an inherited git-location env is refused, naming the offenders"
 # ---------------------------------------------------------------------------
 gitdir="$(realpath "$repoB/.git")"
-out="$(cd "$repoB" && \
-    GIT_DIR="$gitdir" \
+out="$(GIT_DIR="$gitdir" \
     GIT_COMMON_DIR="$TMPDIR/bogus-common" \
     GIT_REFERENCE_BACKEND="reftable://$TMPDIR/bogus-refs" \
-    "$worktree_sh" envsafe 2>&1)"; st=$?
+    run_worktree_in_dir_err "$repoB" envsafe)"; st=$?
 assert_nonzero "$st" "a hostile inherited git env is refused (non-zero exit)"
 assert_contains "$out" "GIT_DIR"               "  -> GIT_DIR is named in the error"
 assert_contains "$out" "GIT_COMMON_DIR"        "  -> GIT_COMMON_DIR is named in the error"
@@ -225,7 +224,7 @@ for v in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
 done
 
 # Set-but-EMPTY is refused too: git treats an empty and an unset location var differently
-out="$(cd "$repoB" && env GIT_DIR= "$worktree_sh" envempty 2>&1)"; st=$?
+out="$(GIT_DIR='' run_worktree_in_dir_err "$repoB" envempty)"; st=$?
 assert_nonzero "$st" "a set-but-empty GIT_DIR is refused too"
 
 
