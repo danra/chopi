@@ -69,4 +69,15 @@ assert_contains "$out" "FAIL the command succeeds: 'carry_on_past_error' exits 1
 
 
 # ---------------------------------------------------------------------------
+echo "dying of an unset variable doesn't pass for a refusal"
+# ---------------------------------------------------------------------------
+run_test <<'EOF'
+die_refusing() { echo "error: refusing $no_such_variable" >&2; return 1; }
+assert_fail --desc "the command refuses" die_refusing
+summary
+EOF
+assert_nonzero "$st" "a test of a refusal fails when the command dies of an unset variable instead"
+
+
+# ---------------------------------------------------------------------------
 summary
