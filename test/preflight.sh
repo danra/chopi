@@ -116,11 +116,11 @@ assert_contains "$out" "overlaps chopi's own directory" "refuses when workspace 
 out="$( cd "$(dirname "$repo")" && preflight_initial 2>&1 )"
 assert_contains "$out" "overlaps chopi's own directory" "refuses when workspace CONTAINS chopi's dir"
 
-out="$( cd "$repo" && { CHOPI_ALLOW_SELF=1; preflight_initial; } 2>&1 )"
+out="$( cd "$repo" && CHOPI_ALLOW_SELF=1 preflight_initial 2>&1 )"
 assert_contains "$out" "warning:"          "CHOPI_ALLOW_SELF downgrades overlap to a warning"
 assert_contains "$out" "continuing anyway" "CHOPI_ALLOW_SELF proceeds past the overlap check"
 # stdout belongs to the sandboxed command (`chopi cmd > out`): the warning must not touch it.
-out="$( cd "$repo" && { CHOPI_ALLOW_SELF=1; preflight_initial; } 2>/dev/null; echo end )"
+out="$( cd "$repo" && CHOPI_ALLOW_SELF=1 preflight_initial 2>/dev/null; echo end )"
 assert_eq "$out" "end" "  -> and writes nothing to stdout"
 
 tmp="$(mktemp -d)"
@@ -200,8 +200,8 @@ out="$(preflight_under "$cw/beside" CHOPI_RUN_DIR="$newline_root/intermediate")"
 assert_nonzero "$st" "preflight refuses a newline in an intermediate symlink"
 assert_contains "$out" "must not contain a newline" "  -> even when the final path is clean"
 
-( PROXY_CONFIG_DIR="$newline_root/intermediate/config"
-  write_proxy_config_profile "$newline_root/rejected.sb" ) 2>/dev/null; st=$?
+( PROXY_CONFIG_DIR="$newline_root/intermediate/config" \
+    write_proxy_config_profile "$newline_root/rejected.sb" ) 2>/dev/null; st=$?
 assert_nonzero "$st" "profile generation propagates a path rejection"
 assert_absent "$newline_root/rejected.sb" "  -> without emitting a partial profile"
 
@@ -210,8 +210,8 @@ out="$(preflight_under "$cw/beside" CHOPI_RUN_DIR="$newline_root/split"$'\n'"run
 assert_nonzero "$st" "preflight refuses a proxy config root with a newline in its own name"
 assert_contains "$out" "must not contain a newline" "  -> rather than checking the halves as two paths"
 
-( CHOPI_DIR="$newline_root/split"$'\n'"chopi"
-  write_proxy_config_profile "$newline_root/split-chopi.sb" ) 2>/dev/null; st=$?
+( CHOPI_DIR="$newline_root/split"$'\n'"chopi" \
+    write_proxy_config_profile "$newline_root/split-chopi.sb" ) 2>/dev/null; st=$?
 assert_nonzero "$st" "profile generation refuses a newline in chopi's own dir, holding the default configs"
 assert_absent "$newline_root/split-chopi.sb" "  -> without emitting a profile for its halves"
 
@@ -235,7 +235,7 @@ mkdir -p "$work/sub"; : > "$work/sub/cfg.sh"
 out="$( cd "$work" && preflight_config_placement "$work/sub/cfg.sh" "$work" 2>&1 )"
 assert_contains "$out" "is inside the workspace" "refuses a --config nested in a workspace subdir"
 
-out="$( cd "$work" && { CHOPI_ALLOW_SELF=1; preflight_config_placement "$cfg_inside" "$work"; } 2>&1 )"
+out="$( cd "$work" && CHOPI_ALLOW_SELF=1 preflight_config_placement "$cfg_inside" "$work" 2>&1 )"
 assert_contains "$out" "warning:"          "CHOPI_ALLOW_SELF downgrades the --config overlap to a warning"
 assert_contains "$out" "continuing anyway" "CHOPI_ALLOW_SELF proceeds past the --config overlap check"
 
@@ -357,21 +357,18 @@ else
     echo "case-sensitive volume -- skipping the case-insensitive path test"
 fi
 
-out="$( CHOPI_NETWORK_CONFIG="$rp/elsewhere/rules.yaml"
-        resolve_network_config 2>&1 )"; st=$?
+out="$(CHOPI_NETWORK_CONFIG="$rp/elsewhere/rules.yaml" resolve_network_config 2>&1)"; st=$?
 assert_nonzero "$st" "a configured path outside the config dir is refused"
 assert_contains "$out" "CHOPI_NETWORK_CONFIG must be in $rp/link" "  -> naming the setting, and where it must be"
 assert_contains "$out" "another session's" "  -> saying why"
-out="$( CHOPI_NETWORK_CONFIG="$rp/link/escaping.yaml"
-        resolve_network_config 2>&1 )"; st=$?
+out="$(CHOPI_NETWORK_CONFIG="$rp/link/escaping.yaml" resolve_network_config 2>&1)"; st=$?
 assert_nonzero "$st" "  -> as is one in it that links out of it"
 
 newline_config_dir="$rp/team"$'\n'
 mkdir "$newline_config_dir"
 ln -s "$newline_config_dir" "$rp/newline-config-link"
-out="$( PROXY_CONFIG_DIR="$rp/newline-config-link"
-        CHOPI_NETWORK_CONFIG="$rp/team/rules.yaml"
-        resolve_network_config 2>&1 )"; st=$?
+out="$(PROXY_CONFIG_DIR="$rp/newline-config-link" CHOPI_NETWORK_CONFIG="$rp/team/rules.yaml" \
+    resolve_network_config 2>&1)"; st=$?
 assert_nonzero "$st" "a configured path in the sibling of a config dir ending in a newline is refused"
 assert_contains "$out" "must not contain a newline" "  -> rejecting the config dir's newline target"
 
@@ -385,14 +382,12 @@ out="$( CHOPI_NETWORK_CONFIG=""; CHOPI_DIR="$rp/chopi"
 assert_eq "$out" "$rp/team/rules.yaml" "with none configured, the default is resolved too"
 rm "$rp/chopi/config/network.yaml"
 
-out="$( CHOPI_NETWORK_CONFIG=""; CHOPI_DIR="$rp/chopi"
-        resolve_network_config 2>&1 )"; st=$?
+out="$(CHOPI_NETWORK_CONFIG='' CHOPI_DIR="$rp/chopi" resolve_network_config 2>&1)"; st=$?
 assert_nonzero "$st" "a missing default is refused"
 assert_contains "$out" "cp \"$rp/chopi/config/templates/network.template.yaml\" \"$rp/chopi/config/network.yaml\"" \
     "  -> saying how to create it"
 
-# shellcheck disable=SC2034 # read by resolve_network_config
-out="$( CHOPI_NETWORK_CONFIG=rules.yaml; resolve_network_config 2>&1 )"; st=$?
+out="$(CHOPI_NETWORK_CONFIG=rules.yaml resolve_network_config 2>&1)"; st=$?
 assert_nonzero "$st" "a relative path is refused"
 assert_contains "$out" "CHOPI_NETWORK_CONFIG must be an absolute path" "  -> naming the setting"
 
@@ -402,16 +397,12 @@ trailing_newline_network="$rp/team/rules.yaml"$'\n'
 : >"$trailing_newline_network"
 ln -s "$trailing_newline_network" "$rp/team/newline-target.yaml"
 for selected_network in "$newline_network" "$rp/team/newline-target.yaml"; do
-    # shellcheck disable=SC2034 # read by resolve_network_config
-    out="$( CHOPI_NETWORK_CONFIG="$selected_network"
-            resolve_network_config 2>&1 )"; st=$?
+    out="$(CHOPI_NETWORK_CONFIG="$selected_network" resolve_network_config 2>&1)"; st=$?
     assert_nonzero "$st" "a configured path with a newline in its name or target is refused"
     assert_contains "$out" "must not contain a newline" "  -> explaining the refusal"
 done
 
-# shellcheck disable=SC2034 # read by resolve_network_config
-out="$( CHOPI_NETWORK_CONFIG="$rp/team/missing"; PATH="$rp/gnu:$PATH"
-        resolve_network_config 2>&1 )"; st=$?
+out="$(CHOPI_NETWORK_CONFIG="$rp/team/missing" PATH="$rp/gnu:$PATH" resolve_network_config 2>&1)"; st=$?
 assert_nonzero "$st" "a configured path that doesn't exist is refused, whichever realpath is on PATH"
 assert_contains "$out" "no CHOPI_NETWORK_CONFIG file at '$rp/team/missing'" "  -> naming the setting"
 
@@ -579,7 +570,7 @@ kill -9 "$PPID"
 EOF
     chmod +x "$lg/killer"
     printf 'allowed_domains: [a.example]\n' >"$mg/proxy-rules.yaml"
-    ( SMOKESCREEN_BIN="$lg/killer"; migrate ) 2>/dev/null
+    ( SMOKESCREEN_BIN="$lg/killer" migrate ) 2>/dev/null
     assert_present "$mg/proxy-rules.yaml" "an install stopped mid-migration leaves the old files"
     out="$(refuse_legacy_network_files "$mg" 2>&1)"; st=$?
     assert_nonzero "$st" "  -> so chopi still refuses, rather than lose their hosts"
