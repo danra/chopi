@@ -830,11 +830,11 @@ assert_contains "$out" "CHOPI_EXTRA_ENV not an array" "  -> saying so"
 
 printf 'false\nCHOPI_EXTRA_ENV=(LATE=1)\n' >"$ws_sb"
 reset_arrays
-out="$(load_workspace_sandbox_config "$ws_sb" 2>&1; st=$?
-    echo "added: ${CHOPI_EXTRA_ENV[*]}"; exit "$st")"; st=$?
+load_workspace_sandbox_config "$ws_sb" 2>"$TMPDIR/ws-sb.err"; st=$?
+out="$(cat "$TMPDIR/ws-sb.err")"
 assert_nonzero "$st" "a file with a failing command -> refused"
 assert_contains "$out" "could not load" "  -> saying so"
-assert_eq "${out##*$'\n'}" "added: A=1" "  -> adding nothing"
+assert_eq "${CHOPI_EXTRA_ENV[*]}" "A=1" "  -> adding nothing"
 
 printf 'CHOPI_EXTRA_ENV=(LINKED=1)\n' >"$TMPDIR/ws-sb-target"
 rm "$ws_sb"
@@ -848,10 +848,9 @@ ln "$TMPDIR/ws-sb-target" "$ws_sb"
 out="$(load_workspace_sandbox_config "$ws_sb" 2>&1)"; st=$?
 assert_nonzero "$st" "a file with other hard links -> refused"
 assert_contains "$out" "other hard links" "  -> saying so"
-out="$(CHOPI_ALLOW_SELF=1 load_workspace_sandbox_config "$ws_sb" 2>&1; st=$?
-    echo "${CHOPI_EXTRA_ENV[*]}"; exit "$st")"; st=$?
+CHOPI_ALLOW_SELF=1 load_workspace_sandbox_config "$ws_sb" 2>/dev/null; st=$?
 assert_zero "$st" "  -> a warning under CHOPI_ALLOW_SELF"
-assert_contains "$out" "A=1 LINKED=1" "  -> then loaded"
+assert_eq "${CHOPI_EXTRA_ENV[*]}" "A=1 LINKED=1" "  -> then loaded"
 rm "$ws_sb"
 
 mkdir "$ws_sb"
