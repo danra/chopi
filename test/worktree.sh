@@ -25,10 +25,10 @@ run_worktree_in_dir() {
     (cd "$dir" && "$worktree_sh" "$@" 2>/dev/null | tr -d '\0')
 }
 
-# Redirect the run's stderr to stdout
+# Redirect the run's stderr to stdout, discarding its own stdout
 run_worktree_in_dir_err() {
     local dir="$1"; shift
-    (cd "$dir" && "$worktree_sh" "$@" 2>&1)
+    (cd "$dir" && { "$worktree_sh" "$@" >/dev/null; } 2>&1)
 }
 
 # Captured exit codes below rely on errexit being off.
@@ -92,7 +92,7 @@ echo "a manually-deleted worktree (stale registration) is recreated"
 gone_wt="$root/.worktrees/gone"
 run_worktree_in_dir "$repoB" gone >/dev/null
 rm -rf "$gone_wt"
-err="$(cd "$repoB" && "$worktree_sh" gone 2>&1 >/dev/null)"; st=$?
+err="$(run_worktree_in_dir_err "$repoB" gone)"; st=$?
 assert_zero "$st" "re-run after 'rm -rf' of the worktree dir exits zero"
 assert_contains "$err" "stale registration" "  -> reporting the stale-registration removal"
 assert_present "$gone_wt" "  -> and the worktree dir is recreated"
@@ -298,7 +298,7 @@ echo "a manually-deleted worktree is recreated through a symlinked .worktrees"
 gone_symlinked="$(realpath "$storage")/gonesym"
 run_worktree_in_dir "$repoD" gonesym >/dev/null
 rm -rf "$gone_symlinked"
-err="$(cd "$repoD" && "$worktree_sh" gonesym 2>&1 >/dev/null)"; st=$?
+err="$(run_worktree_in_dir_err "$repoD" gonesym)"; st=$?
 assert_zero "$st" "recreate after 'rm -rf' through a symlinked .worktrees exits zero"
 assert_contains "$err" "stale registration" "  -> reporting the stale-registration removal"
 assert_present "$gone_symlinked" "  -> and the worktree dir is recreated"
@@ -483,7 +483,7 @@ assert_eq "$(git -C "$repoG" config branch.helped.remote 2>/dev/null)" "origin" 
 # A failing setup command aborts the run and names the command.
 cfg_fail="$TMPDIR/cfg-fail.sh"
 printf "CHOPI_WORKTREE_SETUP=( 'true' 'false' )\n" > "$cfg_fail"
-out="$(cd "$repoG" && "$worktree_sh" --config "$cfg_fail" failing 2>&1 >/dev/null)"; st=$?
+out="$(run_worktree_in_dir_err "$repoG" --config "$cfg_fail" failing)"; st=$?
 assert_contains "$out" "worktree setup command failed: false" "a failing setup command reports which command failed"
 assert_nonzero "$st" "  -> and exits non-zero"
 
