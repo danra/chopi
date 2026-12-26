@@ -2,6 +2,8 @@
 #
 # test/lib.sh -- shared utilities for chopi's tests
 
+unset CHOPI_ALLOW_SELF  # the tests check the refusals it downgrades
+
 pass=0
 fail=0
 

@@ -106,7 +106,7 @@ assert_nonzero "$st" "siblings do not overlap"
 # ---------------------------------------------------------------------------
 echo "preflight_initial (chopi/workspace directory overlap)"
 # ---------------------------------------------------------------------------
-out="$( cd "$repo" && { unset CHOPI_ALLOW_SELF; preflight_initial; } 2>&1 )"; st=$?
+out="$( cd "$repo" && preflight_initial 2>&1 )"; st=$?
 assert_contains "$out" "overlaps chopi's own directory" "refuses when workspace IS chopi's dir"
 assert_nonzero "$st" "  -> and returns non-zero"
 
@@ -222,7 +222,7 @@ echo "preflight_config_placement (custom --config must live outside the workspac
 work="$(mktemp -d)"
 cfg_inside="$work/sandbox.sh"; : > "$cfg_inside"
 
-out="$( cd "$work" && { unset CHOPI_ALLOW_SELF; preflight_config_placement "$cfg_inside" "$work"; } 2>&1 )"; st=$?
+out="$( cd "$work" && preflight_config_placement "$cfg_inside" "$work" 2>&1 )"; st=$?
 assert_contains "$out" "is inside the workspace" "refuses a --config inside the workspace"
 assert_nonzero "$st" "  -> and returns non-zero"
 
@@ -596,7 +596,6 @@ hl="$(mktemp -d)"; hl="$(realpath "$hl")"
 mkdir -p "$hl/chopi/config" "$hl/config/team" "$hl/elsewhere"
 echo 'allowed_domains: []' >"$hl/chopi/config/$DEFAULT_NETWORK_CONFIG"
 echo 'allow: []' >"$hl/config/team/rules.yaml"
-unset CHOPI_ALLOW_SELF
 PROXY_CONFIG_DIR="$hl/config"
 # links_check FILE... -- preflight_proxy_config_links on the configs in $hl
 links_check() {
