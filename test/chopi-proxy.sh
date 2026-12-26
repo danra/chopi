@@ -583,14 +583,14 @@ kill -0 "$pid" 2>/dev/null
 assert_nonzero $? "stop_session_proxy returns once the proxy is gone"
 assert_absent "$dir" "  -> its dir removed"
 # Should it fail, the proxy goes before the next test starts one.
-wait "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null || true
 
 # A proxy gone on its own, and reaped, leaves its pid free for reuse: signalling its group then
 # could reach an unrelated process. Its stand-in Caddy, left behind in the group, stands in for
 # that process.
 start_proxy_with up 2>/dev/null
 pid="$SESSION_PROXY_PID" dir="$SESSION_PROXY_DIR" child="$(cat "$TMPDIR/stub-child")"
-kill -KILL "$pid"; wait "$pid" 2>/dev/null
+kill -KILL "$pid"; wait "$pid" 2>/dev/null || true
 stop_session_proxy
 sleep 0.2
 kill -0 "$child" 2>/dev/null
@@ -639,7 +639,7 @@ assert_contains "$out" "smokescreen says why" "  -> and the log's tail too"
 out="$(start_proxy_with garbled 2>&1)"; st=$?
 assert_nonzero "$st" "a proxy reporting a malformed port fails the start"
 assert_contains "$out" "malformed ports" "  -> saying so"
-kill "$(cat "$TMPDIR/stub-child")" 2>/dev/null
+kill "$(cat "$TMPDIR/stub-child")" 2>/dev/null || true
 
 
 

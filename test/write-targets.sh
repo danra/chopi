@@ -313,7 +313,7 @@ assert_eq "${CHOPI_WRITE_TARGET_PATHS[*]}" "$guidelines $work/docs" \
     "  -> leaving each entry canonical and resolved, in the order they were configured"
 
 CHOPI_SAFE_WRITE_TARGETS=("$guidelines" "$TMPDIR/not-there")
-validate_write_targets "$work" chopi 2>/dev/null; st=$?
+st=0; validate_write_targets "$work" chopi 2>/dev/null || st=$?
 assert_eq "$st" 1 "one unusable entry fails the whole config"
 assert_eq "${#CHOPI_WRITE_TARGET_PATHS[@]}" 0 "  -> and leaves no paths behind, not even the good one"
 

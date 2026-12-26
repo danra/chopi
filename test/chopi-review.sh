@@ -1156,7 +1156,7 @@ assert_contains "$out" "A rule from another session." "run by hand it reviews ev
 
 reset_fixture
 queue_patch skipped "A rule to skip."
-out="$(answers a | with_test_env bash -c "$exit_offer" 2>&1)"
+out="$(answers a | with_test_env bash -c "$exit_offer" 2>&1)" || true
 assert_eq "$out" "" "without a terminal the offer is skipped rather than stalling a scripted run"
 assert_eq "$(target_num_commits)" "$fixture_num_commits" "  -> and nothing is applied unattended"
 

@@ -465,7 +465,7 @@ fifo="$lg/chopi/config/$DEFAULT_NETWORK_CONFIG"
 mkfifo "$fifo"
 legacy_check >/dev/null 2>&1 & pid=$!
 assert_pid_exits "$pid" "  -> nor with a network config that isn't a file, without blocking on a FIFO"
-wait "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null || true
 # Free a reader still blocked on the FIFO, if any: opening it for reading and writing doesn't block.
 : <>"$fifo"
 rm "$fifo"

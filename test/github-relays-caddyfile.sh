@@ -97,7 +97,7 @@ assert_eq "$auth_count" 5 "credential headers are injected in exactly five place
 # The filled credential holds a space ("Basic ...", "Bearer ..."), and Caddy parses an unquoted
 # spaced header_up value as its 3-arg find-replace form: the config validates and the relay starts
 # cleanly, but the route sends no credential at all. Only this render-level check pins the quoting.
-bare_auth="$(grep 'header_up Authorization' "$cf" | grep -vE '"@@CHOPI_(API_)?AUTH@@"$')"
+bare_auth="$(grep 'header_up Authorization' "$cf" | grep -vE '"@@CHOPI_(API_)?AUTH@@"$' || true)"
 assert_eq "$bare_auth" "" "every credential injection quotes its slot (unquoted would silently send no credential)"
 
 ghproxy_block="$(awk '/^\(ghproxy\)/{f=1} f{print; if (/^}/) exit}' "$cf")"
@@ -331,7 +331,7 @@ assert_eq "$(cat "$WORK/err")" "" "  -> saying nothing"
 out="$("${nogh[@]}" GITHUB_TOKEN=other-token "$CONFIG" 'octocat/*' 2>/dev/null)"
 assert_contains "$out" "$(gh_bearer_auth_header other-token)" "GITHUB_TOKEN serves where GH_TOKEN isn't set"
 
-out="$("${nogh[@]}" "$CONFIG" 'octocat/*' 2>"$WORK/err")"; st=$?
+st=0; out="$("${nogh[@]}" "$CONFIG" 'octocat/*' 2>"$WORK/err")" || st=$?
 assert_nonzero "$st" "an allowlist with entries and no token is refused"
 assert_eq "$out" "" "  -> printing no config"
 assert_contains "$(cat "$WORK/err")" "no GitHub token is set" "  -> saying why"

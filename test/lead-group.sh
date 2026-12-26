@@ -65,7 +65,7 @@ child_pid_file="$TMPDIR/lead-group-child"
     for _ in {1..50}; do [ -s "$child_pid_file" ] && break; sleep 0.1; done
     kill -TERM "$leader"
     wait "$leader"
-) 2>/dev/null
+) 2>/dev/null || true
 child="$(cat "$child_pid_file")"
 assert_pid_exits "$child" "SIGTERM to lead_group's leader stops what it leads"
 
