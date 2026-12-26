@@ -331,18 +331,17 @@ printf '%s\n' "$1"
 EOF
 chmod +x "$rp/gnu/realpath"
 
-out="$( CHOPI_NETWORK_CONFIG="$rp/link/rules.yaml"
-        resolve_network_config && printf '%s' "$CHOPI_NETWORK_CONFIG" )"
-assert_eq "$out" "$rp/team/rules.yaml" "a configured path is resolved through its symlinks"
+CHOPI_NETWORK_CONFIG="$rp/link/rules.yaml"
+resolve_network_config
+assert_eq "$CHOPI_NETWORK_CONFIG" "$rp/team/rules.yaml" "a configured path is resolved through its symlinks"
 
 # A case-insensitive volume (macOS's default) takes a path in any case; the profile's rules match
 # the case on disk.
 if [ -e "$rp/TEAM/RULES.yaml" ]; then
     for path_prefix in "" "$rp/gnu:"; do
-        out="$( PROXY_CONFIG_DIR="$rp/team"; CHOPI_NETWORK_CONFIG="$rp/TEAM/RULES.yaml"
-                PATH="$path_prefix$PATH" resolve_network_config \
-                    && printf '%s' "$CHOPI_NETWORK_CONFIG" )"
-        assert_eq "$out" "$rp/team/rules.yaml" \
+        CHOPI_NETWORK_CONFIG="$rp/TEAM/RULES.yaml"
+        PROXY_CONFIG_DIR="$rp/team" PATH="$path_prefix$PATH" resolve_network_config
+        assert_eq "$CHOPI_NETWORK_CONFIG" "$rp/team/rules.yaml" \
             "  -> and to its case on disk, where the volume ignores case, with realpath from PATH='$path_prefix'"
     done
     # Every path deciding the file goes in the profile, each in its case on disk: a link, by its own
@@ -376,10 +375,10 @@ out="$(disk_name "$rp/team" $'rules.yaml\n' 2>&1)"; st=$?
 assert_nonzero "$st" "disk_name refuses a name holding a newline"
 assert_contains "$out" "must not contain a newline" "  -> saying why"
 
-out="$( CHOPI_NETWORK_CONFIG=""; CHOPI_DIR="$rp/chopi"
-        ln -s "$rp/team/rules.yaml" "$rp/chopi/config/network.yaml"
-        resolve_network_config && printf '%s' "$CHOPI_NETWORK_CONFIG" )"
-assert_eq "$out" "$rp/team/rules.yaml" "with none configured, the default is resolved too"
+ln -s "$rp/team/rules.yaml" "$rp/chopi/config/network.yaml"
+CHOPI_NETWORK_CONFIG=''
+CHOPI_DIR="$rp/chopi" resolve_network_config
+assert_eq "$CHOPI_NETWORK_CONFIG" "$rp/team/rules.yaml" "with none configured, the default is resolved too"
 rm "$rp/chopi/config/network.yaml"
 
 out="$(CHOPI_NETWORK_CONFIG='' CHOPI_DIR="$rp/chopi" resolve_network_config 2>&1)"; st=$?
