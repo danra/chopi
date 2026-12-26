@@ -54,23 +54,22 @@ assert_eq "$out" "" "  -> silently (nothing is printed on success)"
 # ---------------------------------------------------------------------------
 echo "an inherited git-location env is refused inside a repo, never followed outside"
 # ---------------------------------------------------------------------------
-out="$(cd "$standard_repo" && \
-    GIT_DIR="$gitdir" \
+out="$(GIT_DIR="$gitdir" \
     GIT_COMMON_DIR="$TMPDIR/bogus-common" \
     GIT_REFERENCE_BACKEND="reftable://$TMPDIR/bogus-refs" \
-    "$git_preflight_sh" 2>&1)"; st=$?
+    run_preflight_in_dir "$standard_repo")"; st=$?
 assert_nonzero "$st" "an inherited git env is refused (non-zero exit)"
 assert_contains "$out" "GIT_DIR"               "  -> GIT_DIR is named in the error"
 assert_contains "$out" "GIT_COMMON_DIR"        "  -> GIT_COMMON_DIR is named in the error"
 assert_contains "$out" "GIT_REFERENCE_BACKEND" "  -> GIT_REFERENCE_BACKEND is named in the error"
 
 # Set-but-empty is refused too: git treats an empty and an unset location var differently
-out="$(cd "$standard_repo" && env GIT_DIR= "$git_preflight_sh" 2>&1)"; st=$?
+out="$(GIT_DIR='' run_preflight_in_dir "$standard_repo")"; st=$?
 assert_nonzero "$st" "a set-but-empty GIT_DIR is refused too"
 
 # Outside of a repo the location vars are never followed: the worktree-root check scrubs
 # them, so the dir is refused as non-root rather than resolved through GIT_DIR.
-out="$(cd "$plain" && env GIT_DIR="$gitdir" "$git_preflight_sh" 2>&1)"; st=$?
+out="$(GIT_DIR="$gitdir" run_preflight_in_dir "$plain")"; st=$?
 assert_nonzero "$st" "GIT_DIR pointing at a repo from a non-git dir is still refused"
 assert_contains "$out" "not the root of a git worktree" "  -> as non-root (GIT_DIR is not followed)"
 
