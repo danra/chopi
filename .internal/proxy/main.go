@@ -342,25 +342,11 @@ func (f *configFile) readChecked() ([]byte, fs.FileInfo, error) {
 	return content, st, err
 }
 
-// open opens the config file, and stats what it opened, for its status and content to be the same
-// file's. It opens nonblocking so a FIFO cannot stall the proxy.
-//
-// An added file is refused should it, or a dir on its way, be a symlink, even one leading nowhere:
-// chopi denies the sandbox changes to the config dir the file is in, as it was when the session
-// started, but not to wherever a link, made since, would lead. The path is given real, its links
-// resolved, so any link on it was made since. A link leading nowhere is refused rather than taken
-// for a missing file, which would take away what the file added. The one open both checks the path
-// and reads the file, so a link swapped in after the check is not read.
-func (f *configFile) open() (*os.File, fs.FileInfo, error) {
-	flags := os.O_RDONLY | syscall.O_NONBLOCK
-	if f.added {
-		// Refuses a symlink anywhere on the path, with ELOOP.
-		flags |= unix.O_NOFOLLOW_ANY
-	}
-	file, err := os.OpenFile(f.path, flags, 0)
-	if f.added && errors.Is(err, syscall.ELOOP) {
-		return nil, nil, fmt.Errorf("%s, or a dir on its way, is a symlink, which could lead out of the dir chopi keeps sandboxed commands from changing: make it a regular file or dir", f.path)
-	}
+// openRegular opens the regular file at path to read, with flags besides, and stats what it opened,
+// for its status and content to be the same file's. It opens nonblocking so a FIFO cannot stall the
+// proxy.
+func openRegular(path string, flags int) (*os.File, fs.FileInfo, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|flags, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -371,9 +357,30 @@ func (f *configFile) open() (*os.File, fs.FileInfo, error) {
 	}
 	if !st.Mode().IsRegular() {
 		file.Close()
-		return nil, nil, fmt.Errorf("%s is not a regular file", f.path)
+		return nil, nil, fmt.Errorf("%s is not a regular file", path)
 	}
 	return file, st, nil
+}
+
+// open opens the config file, and stats what it opened (openRegular).
+//
+// An added file is refused should it, or a dir on its way, be a symlink, even one leading nowhere:
+// chopi denies the sandbox changes to the config dir the file is in, as it was when the session
+// started, but not to wherever a link, made since, would lead. The path is given real, its links
+// resolved, so any link on it was made since. A link leading nowhere is refused rather than taken
+// for a missing file, which would take away what the file added. The one open both checks the path
+// and reads the file, so a link swapped in after the check is not read.
+func (f *configFile) open() (*os.File, fs.FileInfo, error) {
+	flags := 0
+	if f.added {
+		// Refuses a symlink anywhere on the path, with ELOOP.
+		flags = unix.O_NOFOLLOW_ANY
+	}
+	file, st, err := openRegular(f.path, flags)
+	if f.added && errors.Is(err, syscall.ELOOP) {
+		return nil, nil, fmt.Errorf("%s, or a dir on its way, is a symlink, which could lead out of the dir chopi keeps sandboxed commands from changing: make it a regular file or dir", f.path)
+	}
+	return file, st, err
 }
 
 // taker takes up a config from the contents of its files: the base file, and the one added to it.
