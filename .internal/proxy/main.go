@@ -63,6 +63,7 @@ import (
 	"github.com/stripe/smokescreen/cmd"
 	"github.com/stripe/smokescreen/pkg/smokescreen"
 	acl "github.com/stripe/smokescreen/pkg/smokescreen/acl/v1"
+	"golang.org/x/sys/unix"
 )
 
 const reloadPollInterval = time.Second
@@ -341,10 +342,6 @@ func (f *configFile) readChecked() ([]byte, fs.FileInfo, error) {
 	return content, st, err
 }
 
-// oNoFollowAny is macOS's O_NOFOLLOW_ANY (macOS 11+), which syscall lacks: an open refusing a
-// symlink anywhere on the path, ELOOP for one, even one leading nowhere.
-const oNoFollowAny = 0x20000000
-
 // open opens the config file, and stats what it opened, for its status and content to be the same
 // file's. It opens nonblocking so a FIFO cannot stall the proxy.
 //
@@ -357,7 +354,8 @@ const oNoFollowAny = 0x20000000
 func (f *configFile) open() (*os.File, fs.FileInfo, error) {
 	flags := os.O_RDONLY | syscall.O_NONBLOCK
 	if f.added {
-		flags |= oNoFollowAny
+		// Refuses a symlink anywhere on the path, with ELOOP.
+		flags |= unix.O_NOFOLLOW_ANY
 	}
 	file, err := os.OpenFile(f.path, flags, 0)
 	if f.added && errors.Is(err, syscall.ELOOP) {
