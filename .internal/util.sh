@@ -626,17 +626,16 @@ path_id() {
     printf '%s' "${digest:0:16}"
 }
 
-# Print the dir of the own proxy config of the workspace at DIR, adding to the base config for its
-# sessions alone: in PROXY_CONFIG_DIR's workspaces/, which every session keeps its command from
-# changing. One per repo, its worktrees sharing it, named for the repo's git common dir -- for the
-# usual .git, its main worktree's path: readable, for the user to tell whose it is, with each
-# character but a letter, digit or dash made a dash, as Claude Code names its project dirs, and cut
-# at WORKSPACE_NAME_MAX characters; then the id (path_id) of the git common dir itself, .git and
-# all, so that two repos whose names come out the same don't share one, each granted what the other
-# was. All within the 255 bytes a file name may have.
+# Print the name of the repo of the workspace at DIR, for a dir of the repo's own. One per repo, its
+# worktrees sharing it, made of the repo's git common dir -- for the usual .git, its main worktree's
+# path: readable, for the user to tell whose it is, with each character but a letter, digit or dash
+# made a dash, as Claude Code names its project dirs, and cut at WORKSPACE_NAME_MAX characters; then
+# the id (path_id) of the git common dir itself, .git and all, so that two repos whose paths come
+# out the same don't share a name, each granted what the other was. All within the 255 bytes a file
+# name may have.
 #
-# usage: workspace_config_dir DIR
-workspace_config_dir() {
+# usage: workspace_name DIR
+workspace_name() {
     arity 1
     local dir="$1"
     local common id name
@@ -648,7 +647,20 @@ workspace_config_dir() {
     id="$(path_id "$common")" || return 1
     name="${common%/.git}"
     name="${name//[^A-Za-z0-9-]/-}"
-    printf '%s/workspaces/%s-%s' "${PROXY_CONFIG_DIR%/}" "${name:0:WORKSPACE_NAME_MAX}" "$id"
+    printf '%s-%s' "${name:0:WORKSPACE_NAME_MAX}" "$id"
+}
+
+# Print the dir of the own proxy config of the workspace at DIR, adding to the base config for its
+# repo's sessions alone: named for the repo (workspace_name), in PROXY_CONFIG_DIR's workspaces/,
+# which every session keeps its command from changing.
+#
+# usage: workspace_config_dir DIR
+workspace_config_dir() {
+    arity 1
+    local dir="$1"
+    local name
+    name="$(workspace_name "$dir")" || return 1
+    printf '%s/workspaces/%s' "${PROXY_CONFIG_DIR%/}" "$name"
 }
 
 # Print " (not created yet)" for a config file PATH that isn't there, for a line naming it.
