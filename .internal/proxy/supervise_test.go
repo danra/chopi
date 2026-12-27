@@ -14,9 +14,7 @@ import (
 )
 
 func TestParseOptionsSplitsChopisFlagsFromSmokescreens(t *testing.T) {
-	opts, err := parseOptions([]string{"--dir", "/d", "--parent", "42", "--relay-log", "/l",
-		"--network", "/n", "--relay-config", "/r", "--add-network", "/an",
-		"--network-template", "/t", "--", "--config-file", "/c"})
+	opts, err := parseOptions(append(withRequired(), "--config-file", "/c"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,25 +28,30 @@ func TestParseOptionsSplitsChopisFlagsFromSmokescreens(t *testing.T) {
 	}
 }
 
+// requiredFlags are chopi's flags parseOptions requires, each with a value.
+var requiredFlags = []string{"--dir", "/d", "--parent", "42", "--relay-log", "/l",
+	"--network", "/n", "--relay-config", "/r", "--add-network", "/an",
+	"--network-template", "/t"}
+
+// withRequired returns requiredFlags, then extra, then the "--" ending chopi's flags.
+func withRequired(extra ...string) []string {
+	return append(append(slices.Clone(requiredFlags), extra...), "--")
+}
+
 func TestParseOptionsRefuses(t *testing.T) {
-	all := []string{"--dir", "/d", "--parent", "42", "--relay-log", "/l",
-		"--network", "/n", "--relay-config", "/r", "--add-network", "/an",
-		"--network-template", "/t"}
 	// Each of chopi's flags left out in turn.
-	for i := 0; i < len(all); i += 2 {
-		args := append(slices.Clone(all[:i]), all[i+2:]...)
+	for i := 0; i < len(requiredFlags); i += 2 {
+		args := append(slices.Clone(requiredFlags[:i]), requiredFlags[i+2:]...)
 		if _, err := parseOptions(append(args, "--")); err == nil {
-			t.Errorf("accepted without %s", all[i])
+			t.Errorf("accepted without %s", requiredFlags[i])
 		}
 	}
 	for _, args := range [][]string{
-		all, // no smokescreen flags
-		append(slices.Clone(all), "--bogus", "1", "--"), // unknown
-		{"--dir", "/d", "--parent", "x", "--relay-log", "/l", "--network", "/n",
-			"--add-network", "/an", "--relay-config", "/r", "--"}, // not a pid
-		{"--dir", "/d", "--parent", "-1", "--relay-log", "/l", "--network", "/n",
-			"--add-network", "/an", "--relay-config", "/r", "--"}, // not a pid
-		{"--dir"}, // no value
+		requiredFlags,                  // no smokescreen flags
+		withRequired("--bogus", "1"),   // unknown
+		withRequired("--parent", "x"),  // not a pid
+		withRequired("--parent", "-1"), // not a pid
+		{"--dir"},                      // no value
 	} {
 		if _, err := parseOptions(args); err == nil {
 			t.Errorf("%q: accepted", args)
