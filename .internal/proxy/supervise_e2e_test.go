@@ -117,6 +117,17 @@ type supervisorRun struct {
 	exited  chan struct{}
 }
 
+// startSleep starts a `sleep` for the test to use as a process of its own, killed as the test ends.
+func startSleep(t *testing.T) *exec.Cmd {
+	t.Helper()
+	sleep := exec.Command("sleep", "30")
+	if err := sleep.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sleep.Process.Kill(); sleep.Wait() })
+	return sleep
+}
+
 // startSupervisor runs chopi-smokescreen with a fake caddy behaving as caddyPlan says, and a
 // `sleep` as the parent it watches.
 func startSupervisor(t *testing.T, caddyPlan string) *supervisorRun {
@@ -165,11 +176,7 @@ printf '%s\n' "$@"
 	ws := filepath.Join(realTempDir(t), "ws")
 
 	dir := filepath.Join(tmp, "dir")
-	parent := exec.Command("sleep", "30")
-	if err := parent.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { parent.Process.Kill(); parent.Wait() })
+	parent := startSleep(t)
 
 	run := &supervisorRun{dir: dir, network: network,
 		logFile: filepath.Join(tmp, "supervisor.log"), state: state, parent: parent,

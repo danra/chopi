@@ -175,10 +175,7 @@ func TestOutputSinceIsTheRestOnOneLine(t *testing.T) {
 }
 
 func TestWatchExitCancelsOnceTheProcessExits(t *testing.T) {
-	child := exec.Command("sleep", "30")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
+	child := startSleep(t)
 	exited, err := watchExit(context.Background(), child.Process.Pid)
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +191,6 @@ func TestWatchExitCancelsOnceTheProcessExits(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("not cancelled after the process exited")
 	}
-	child.Wait()
 }
 
 func TestWatchExitCancelsForAProcessAlreadyGone(t *testing.T) {
