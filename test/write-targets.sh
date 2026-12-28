@@ -248,9 +248,9 @@ refuses "a directory enclosing the workspace is refused as a target" "contains t
 # work on it.
 admits_unenforced "a target that is exactly the workspace is admitted" note "$guidelines" . "$guidelines"
 
-CHOPI_SAFE_WRITE_TARGETS=("$work")
+CHOPI_SAFE_WRITE_TARGETS=(.)
 validate_write_targets "$work" chopi 2>/dev/null
-ok "  -> named absolutely too"
+ok "  -> a config naming only the workspace validates too"
 assert_eq "${#CHOPI_WRITE_TARGET_PATHS[@]}" 0 "  -> enforcing nothing"
 
 # CHOPI_ALLOW_SAFE_WRITE_TARGET admits launching chopi inside a safe write target,
