@@ -27,7 +27,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 # alike.
 TMPDIR="$(mktemp -d)"; export TMPDIR
 CHOPI_RUN_DIR="$(cd "$TMPDIR" && pwd -P)"; export CHOPI_RUN_DIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 . "$repo/.internal/util.sh"
 . "$repo/.internal/codex-prompt.sh"
@@ -43,8 +43,6 @@ OTHER_DENIED_HOST="www.wikipedia.org"  # never allowed -> stays refused across t
 # ---------------------------------------------------------------------------
 # Skip guard -- print why and exit 0 (never fail) when prerequisites are absent.
 # ---------------------------------------------------------------------------
-skip() { arity 1; local reason="$1"; echo "SKIP: $reason"; exit 0; }
-
 [ "$(uname -s)" = "Darwin" ] || skip "not macOS (the sandbox needs Seatbelt/safehouse)"
 for t in safehouse jq alerter nc caddy git gh; do
     command -v "$t" >/dev/null 2>&1 || skip "missing required tool on PATH: $t"
@@ -66,7 +64,7 @@ base="$(mktemp -d "$vartmp/chopi-itest.XXXXXX")" || { echo "error: mktemp failed
 # The background sessions below each run while a dir of theirs in the workspace exists, so removing
 # the fixtures ends any still running: they ignore INT, as background commands here do. They, and
 # their proxies, are then waited for.
-trap 'rm -rf "$base" "$TMPDIR"; wait' EXIT
+trap 'rm -rf "$base" "$TMPDIR"; wait; require_finished' EXIT
 # A rename or hard link from TMPDIR into the workspace must succeed or fail by the sandbox alone:
 # across volumes, it fails with EXDEV whatever the sandbox allows, and a check that it is refused
 # would pass with the deny gone.
@@ -224,10 +222,7 @@ chopi_cfg() { local conf="$1"; shift; local cmd=("$@"); chopi_in "$ws" "$conf" "
 
 # Run curl INSIDE the sandbox and echo its HTTP status code ("000" when the connection is
 # blocked/refused before any response).
-sandbox_curl() { chopi_t /usr/bin/curl -sS -o /dev/null -w '%{http_code}' "$@" 2>/dev/null; }
-
-# Denied operations and captured exit codes below rely on errexit being off.
-set +e
+sandbox_curl() { chopi_t /usr/bin/curl -sS -o /dev/null -w '%{http_code}' "$@" 2>/dev/null || true; }
 
 
 # ---------------------------------------------------------------------------
@@ -236,8 +231,9 @@ echo "the session's proxy refuses a populated allowlist with no GitHub token"
 allowlisting_network="$PROXY_CONFIG_DIR/itest-network-allowlisting.yaml"
 printf 'github_allowlist: [soundradix/*]\n' > "$allowlisting_network"
 write_cfg "$base/config/no-token.sh" "CHOPI_NETWORK_CONFIG=\"$allowlisting_network\""
-out="$(GH_TOKEN='' chopi_cfg "$base/config/no-token.sh" /bin/sh -c 'echo RAN' 2>&1)"; rc=$?
-assert_nonzero      "$rc"                         "chopi refuses to run when its proxy refuses a populated allowlist with no token"
+GH_TOKEN='' \
+    assert_fail --desc "chopi refuses to run when its proxy refuses a populated allowlist with no token" \
+        chopi_cfg "$base/config/no-token.sh" /bin/sh -c 'echo RAN'
 assert_contains     "$out" "no GitHub token is set" "  -> and shows the proxy's reason"
 assert_not_contains "$out" "RAN"                  "  -> and the command does not run"
 
@@ -253,8 +249,9 @@ allowed_domains:
   - api.github.com
 EOF
 write_cfg "$base/config/exfil.sh" "CHOPI_NETWORK_CONFIG=\"$exfil_network\""
-out="$(chopi_cfg "$base/config/exfil.sh" /bin/sh -c 'echo RAN' 2>&1)"; rc=$?
-assert_nonzero      "$rc" "chopi refuses to run when its proxy refuses rules that allow github.com and api.github.com"
+assert_fail \
+    --desc "chopi refuses to run when its proxy refuses rules that allow github.com and api.github.com" \
+    chopi_cfg "$base/config/exfil.sh" /bin/sh -c 'echo RAN'
 assert_not_contains "$out" "RAN"                         "  -> and the command does not run"
 assert_contains     "$out" "github.com, api.github.com"  "  -> the refusal names the domains"
 assert_contains     "$out" "dedicated relays"            "  -> and says both git and the API are relayed"
@@ -265,9 +262,10 @@ assert_contains     "$out" "CHOPI_ALLOW_EXFILTRATION_PRONE_GITHUB_DOMAINS_DESPIT
 
 # The override: the same rules only warn with CHOPI_ALLOW_EXFILTRATION_PRONE_GITHUB_DOMAINS_DESPITE_API_RELAY=1,
 # and the session runs.
-out="$(CHOPI_ALLOW_EXFILTRATION_PRONE_GITHUB_DOMAINS_DESPITE_API_RELAY=1 \
-    chopi_cfg "$base/config/exfil.sh" /bin/sh -c 'echo RAN' 2>&1)"; rc=$?
-assert_zero     "$rc"        "CHOPI_ALLOW_EXFILTRATION_PRONE_GITHUB_DOMAINS_DESPITE_API_RELAY=1 lets the session run"
+CHOPI_ALLOW_EXFILTRATION_PRONE_GITHUB_DOMAINS_DESPITE_API_RELAY=1 \
+    assert_succeed \
+        --desc "CHOPI_ALLOW_EXFILTRATION_PRONE_GITHUB_DOMAINS_DESPITE_API_RELAY=1 lets the session run" \
+        chopi_cfg "$base/config/exfil.sh" /bin/sh -c 'echo RAN'
 assert_contains "$out" "RAN" "  -> the command runs"
 assert_contains "$out" "CHOPI_ALLOW_EXFILTRATION_PRONE_GITHUB_DOMAINS_DESPITE_API_RELAY is set" \
     "  -> with the refusal downgraded to a warning the user sees"
@@ -337,8 +335,8 @@ assert_config_kept() {
 mkdir -p "$ws/config"
 cp "$network" "$ws/config/network.yaml"
 write_cfg "$base/config/network-inside.sh" "CHOPI_NETWORK_CONFIG=\"$ws/config/network.yaml\""
-out="$(chopi_cfg "$base/config/network-inside.sh" /bin/sh -c 'echo RAN' 2>&1)"; rc=$?
-assert_nonzero      "$rc"                                  "chopi refuses a network config outside the config dir"
+assert_fail --desc "chopi refuses a network config outside the config dir" \
+    chopi_cfg "$base/config/network-inside.sh" /bin/sh -c 'echo RAN'
 assert_contains     "$out" "must be in $PROXY_CONFIG_DIR"  "  -> saying where it must be"
 assert_not_contains "$out" "RAN"                           "  -> and the command does not run"
 rm -rf "$ws/config"
@@ -350,15 +348,15 @@ cp "$network" "$other_network"; chmod a-w "$other_network"
 write_cfg "$base/config/network-granted.sh" \
     "CHOPI_SAFEHOUSE_FLAGS=( --add-dirs-ro \"$claudebin:$codexbin\" --add-dirs \"$PROXY_CONFIG_DIR\" )" \
     "CHOPI_NETWORK_CONFIG=\"$other_network\""
-out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c \
+assert_succeed chopi_cfg "$base/config/network-granted.sh" /bin/sh -c \
     "chmod u+w '$other_network' 2>/dev/null && echo CHMOD_OK || echo CHMOD_FAIL
-    $(config_tamper "$other_network")" 2>&1)"
+    $(config_tamper "$other_network")"
 assert_config_kept "$out" "$other_network" "$(cat "$network")" "read-only in the config dir, granted to the command"
 assert_contains "$out" "CHMOD_FAIL" "  -> nor make them writable"
 
 # Another session's: a command whose session reads other rules can't change these either.
 chmod u+w "$other_network"
-out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c "$(config_tamper "$network")" 2>&1)"
+assert_succeed chopi_cfg "$base/config/network-granted.sh" /bin/sh -c "$(config_tamper "$network")"
 assert_config_kept "$out" "$network" "$(cat "$other_network")" "another session reads, under the same grant"
 
 # The repo's own rules, in the config dir too, are as far out of its own session's reach, under the
@@ -366,22 +364,22 @@ assert_config_kept "$out" "$network" "$(cat "$other_network")" "another session 
 ws_config="$(workspace_config_dir "$ws")"
 mkdir -p "$ws_config"
 printf 'allowed_domains: []\n' > "$ws_config/$DEFAULT_NETWORK_CONFIG"
-out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c \
-    "$(config_tamper "$ws_config/$DEFAULT_NETWORK_CONFIG")" 2>&1)"
+assert_succeed chopi_cfg "$base/config/network-granted.sh" /bin/sh -c \
+    "$(config_tamper "$ws_config/$DEFAULT_NETWORK_CONFIG")"
 assert_config_kept "$out" "$ws_config/$DEFAULT_NETWORK_CONFIG" "allowed_domains: []" \
     "the workspace's own, under the same grant"
 rm -rf "$ws_config"
-out="$(chopi_cfg "$base/config/network-granted.sh" /bin/sh -c "
+assert_succeed chopi_cfg "$base/config/network-granted.sh" /bin/sh -c "
     mkdir -p '$ws_config' 2>/dev/null
     (echo 'allowed_domains: [evil.example]' > '$ws_config/$DEFAULT_NETWORK_CONFIG') 2>/dev/null \
-        && echo MAKE_OK || echo MAKE_FAIL" 2>&1)"
+        && echo MAKE_OK || echo MAKE_FAIL"
 assert_contains "$out" "MAKE_FAIL" "a command can't make its workspace's own rules where missing"
 assert_absent "$ws_config/$DEFAULT_NETWORK_CONFIG" "  -> leaving none"
 rm -rf "$ws_config"
 
 write_cfg "$base/config/network-relative.sh" "CHOPI_NETWORK_CONFIG=network.yaml"
-out="$(chopi_cfg "$base/config/network-relative.sh" /bin/sh -c 'echo RAN' 2>&1)"; rc=$?
-assert_nonzero      "$rc"                              "chopi refuses a relative network config path"
+assert_fail --desc "chopi refuses a relative network config path" \
+    chopi_cfg "$base/config/network-relative.sh" /bin/sh -c 'echo RAN'
 assert_contains     "$out" "must be an absolute path"  "  -> saying why"
 assert_not_contains "$out" "RAN"                       "  -> and the command does not run"
 
@@ -392,8 +390,8 @@ echo "positive control + exit-code propagation"
 out="$(chopi_t /bin/sh -c 'echo OK' 2>/dev/null)"
 assert_eq "$out" "OK" "a command actually runs under the minimal sandbox config"
 
-chopi_t /bin/sh -c 'exit 7' >/dev/null 2>&1; rc=$?
-assert_eq "$rc" "7" "chopi propagates the sandboxed command's exit code"
+assert_fail chopi_t /bin/sh -c 'exit 7'
+assert_eq "$st" "7" "chopi propagates the sandboxed command's exit code"
 
 # shellcheck disable=SC2016 # the variable expands in the sandboxed shell, not here
 out="$(chopi_t /bin/sh -c 'printf %s "${CHOPI_DIR:-unset}"' 2>/dev/null)"
@@ -457,7 +455,7 @@ out="$(chopi_t /bin/sh -c "cat '$outside/secret.txt' && echo READ_OK || echo REA
 assert_not_contains "$out" "$secret"               "read OUTSIDE the workspace is denied (no secret leaks)"
 assert_contains     "$out" "READ_FAIL"             "  -> and the read itself fails"
 
-chopi_t /bin/sh -c "echo x > '$outside/evil.txt'" >/dev/null 2>&1
+assert_fail chopi_t /bin/sh -c "echo x > '$outside/evil.txt'"
 assert_absent "$outside/evil.txt" "write OUTSIDE the workspace is denied (no file created)"
 
 out="$(chopi_t /bin/sh -c "cat '$repo/.internal/preflight.sh' && echo READ_OK || echo READ_FAIL" 2>/dev/null)"
@@ -522,10 +520,9 @@ assert_eq "$(codex_instructions "$out")" "$(codex_developer_instructions "")" \
 
 # assert_codex_rejects_override WHERE ARGS... -- chopi refuses the developer_instructions override in ARGS
 assert_codex_rejects_override() {
-    local where="$1" rc=0 out; shift
+    local where="$1"; shift
     local args=("$@")
-    out="$(chopi_codex "${args[@]}" 2>&1)" || rc=$?
-    assert_nonzero "$rc" "chopi rejects a Codex developer instructions override $where"
+    assert_fail --desc "chopi rejects a Codex developer instructions override $where" chopi_codex "${args[@]}"
     assert_contains "$out" "remove the Codex developer_instructions override" "  -> and the error identifies the override to remove"
 }
 assert_codex_rejects_override "before the subcommand" -c developer_instructions=custom exec
@@ -581,10 +578,10 @@ mkdir -p "$base/shared-claude" "$base/dev/ws2"
 make_repo "$base/dev/ws2"
 printf 'SHARED_DOTCLAUDE_MARKER\n' > "$base/shared-claude/CLAUDE.md"
 ln -s "$base/shared-claude" "$base/dev/.claude"
-both="$(chopi_claude_in "$base/dev/ws2" "$cfg" -c 'echo RAN' 2>&1)"; rc=$?
-assert_nonzero      "$rc"                                    "chopi refuses while a symlinked ancestor .claude target is unreadable"
-assert_contains     "$both" "$base/shared-claude/CLAUDE.md  (via the symlink at $base/dev/.claude)" "  -> naming the resolved target and the link it came from"
-assert_not_contains "$both" "RAN"                            "  -> and does not run the command"
+assert_fail --desc "chopi refuses while a symlinked ancestor .claude target is unreadable" \
+    chopi_claude_in "$base/dev/ws2" "$cfg" -c 'echo RAN'
+assert_contains     "$out" "$base/shared-claude/CLAUDE.md  (via the symlink at $base/dev/.claude)" "  -> naming the resolved target and the link it came from"
+assert_not_contains "$out" "RAN"                             "  -> and does not run the command"
 
 cfg_shared="$base/config/sandbox-shared-claude.sh"
 write_cfg "$cfg_shared" \
@@ -606,14 +603,14 @@ printf 'LINKED_IMPORT_MARKER\n@%s/import-nested/deep.md\n' "$base" > "$base/impo
 ln -s "$base/import-target/actual.md" "$base/imports/linked-import.md"
 printf 'PARENT_CLAUDE_MARKER\n@imports/linked-import.md\n' > "$base/CLAUDE.md"
 
-both="$(chopi_claude -c 'echo RAN' 2>&1)"; rc=$?
-assert_nonzero      "$rc"                                    "chopi refuses to run while an ancestor CLAUDE.md @-import is unreadable"
-assert_contains     "$both" "$base/imports/linked-import.md" "  -> listing the unreadable import"
-assert_contains     "$both" "(imported by $base/CLAUDE.md)"  "  -> and its importer"
-assert_contains     "$both" "CHOPI_SAFEHOUSE_FLAGS"          "  -> directing to CHOPI_SAFEHOUSE_FLAGS"
-assert_contains     "$both" "--add-dirs-ro"                  "  -> with an example --add-dirs-ro grant"
-assert_not_contains "$both" "deep.md"                        "  -> the nested import is NOT listed (unreachable until the outer grant)"
-assert_not_contains "$both" "RAN"                            "  -> and does not run the command"
+assert_fail --desc "chopi refuses to run while an ancestor CLAUDE.md @-import is unreadable" \
+    chopi_claude -c 'echo RAN'
+assert_contains     "$out" "$base/imports/linked-import.md" "  -> listing the unreadable import"
+assert_contains     "$out" "(imported by $base/CLAUDE.md)"  "  -> and its importer"
+assert_contains     "$out" "CHOPI_SAFEHOUSE_FLAGS"          "  -> directing to CHOPI_SAFEHOUSE_FLAGS"
+assert_contains     "$out" "--add-dirs-ro"                  "  -> with an example --add-dirs-ro grant"
+assert_not_contains "$out" "deep.md"                        "  -> the nested import is NOT listed (unreachable until the outer grant)"
+assert_not_contains "$out" "RAN"                            "  -> and does not run the command"
 
 # Granting the outer import -- the link's dir AND the target's, since Seatbelt checks both
 # the traversed link node and the kernel-resolved file -- lets the check follow it, which
@@ -621,11 +618,11 @@ assert_not_contains "$both" "RAN"                            "  -> and does not 
 cfg_imports="$base/config/sandbox-imports.sh"
 write_cfg "$cfg_imports" \
     "CHOPI_SAFEHOUSE_FLAGS+=( --add-dirs-ro '$base/imports:$base/import-target' )"
-both="$(chopi_claude_in "$ws" "$cfg_imports" -c 'echo RAN' 2>&1)"; rc=$?
-assert_nonzero      "$rc"                                     "chopi still refuses: the now-followable import reveals its nested import"
-assert_contains     "$both" "$base/import-nested/deep.md"     "  -> listing the nested import"
-assert_not_contains "$both" "(imported by $base/CLAUDE.md)"   "  -> the outer, now-readable import is no longer listed"
-assert_not_contains "$both" "RAN"                             "  -> and does not run the command"
+assert_fail --desc "chopi still refuses: the now-followable import reveals its nested import" \
+    chopi_claude_in "$ws" "$cfg_imports" -c 'echo RAN'
+assert_contains     "$out" "$base/import-nested/deep.md"     "  -> listing the nested import"
+assert_not_contains "$out" "(imported by $base/CLAUDE.md)"   "  -> the outer, now-readable import is no longer listed"
+assert_not_contains "$out" "RAN"                             "  -> and does not run the command"
 
 # With the whole chain granted, the run proceeds.
 cfg_imports_all="$base/config/sandbox-imports-all.sh"
@@ -658,8 +655,8 @@ out="$(chopi_claude -c 'ls "$TMPDIR"' 2>/dev/null)"
 assert_contains     "$out" "$(profile_prefix "$CHOPI_CLAUDE_CONTEXT_READS_PROFILE")" "  -> while a claude run gets one"
 
 printf 'PARENT_CLAUDE_MARKER\n@imports/linked-import.md\n' > "$base/CLAUDE.md"
-out="$(chopi_t /bin/sh -c 'echo RAN' 2>/dev/null)"; rc=$?
-assert_zero     "$rc"        "a non-claude command runs despite an unreadable ancestor @-import"
+assert_succeed --desc "a non-claude command runs despite an unreadable ancestor @-import" \
+    chopi_t /bin/sh -c 'echo RAN'
 assert_contains "$out" "RAN" "  -> the command itself runs"
 printf 'PARENT_CLAUDE_MARKER\n' > "$base/CLAUDE.md"
 
@@ -697,17 +694,17 @@ echo "chopi refuses to run outside a git worktree root"
 # ---------------------------------------------------------------------------
 plain_dir="$base/plain"
 mkdir -p "$plain_dir"
-both="$( ( cd "$plain_dir" && "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN' ) 2>&1 )"; rc=$?
-assert_nonzero      "$rc"                                      "chopi refuses to run in a non-git dir"
-assert_contains     "$both" "not the root of a git worktree"   "  -> naming the cause"
-assert_not_contains "$both" "RAN"                              "  -> and does not run the command"
+assert_fail --desc "chopi refuses to run in a non-git dir" \
+    in_dir "$plain_dir" "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN'
+assert_contains     "$out" "not the root of a git worktree"    "  -> naming the cause"
+assert_not_contains "$out" "RAN"                               "  -> and does not run the command"
 
 ws_subdir="$ws/subdir"
 mkdir -p "$ws_subdir"
-both="$( ( cd "$ws_subdir" && "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN' ) 2>&1 )"; rc=$?
-assert_nonzero      "$rc"                                      "chopi refuses to run in a subdir of a worktree"
-assert_has_line     "$both" "$(realpath "$ws")"                "  -> pointing at the enclosing worktree root"
-assert_not_contains "$both" "RAN"                              "  -> and does not run the command"
+assert_fail --desc "chopi refuses to run in a subdir of a worktree" \
+    in_dir "$ws_subdir" "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN'
+assert_has_line     "$out" "$(realpath "$ws")"                 "  -> pointing at the enclosing worktree root"
+assert_not_contains "$out" "RAN"                               "  -> and does not run the command"
 
 
 # ---------------------------------------------------------------------------
@@ -885,10 +882,10 @@ make_repo "$conflict_repo"
 # command-scope rewrite, so github git would leave the relay -- the in-sandbox wrapper must
 # refuse before running the command.
 git -C "$conflict_repo" config url."git@github.com:".insteadOf https://github.com/
-both="$( ( cd "$conflict_repo" && "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN' ) 2>&1 )"; rc=$?
-assert_nonzero  "$rc"                                            "chopi refuses at a worktree root when a competing insteadOf overrides the relay routing"
-assert_contains "$both" "overrides chopi's GitHub relay routing" "  -> with an informative error naming the cause"
-assert_not_contains "$both" "RAN"                                "  -> and does not run the command"
+assert_fail --desc "chopi refuses at a worktree root when a competing insteadOf overrides the relay routing" \
+    in_dir "$conflict_repo" "$repo/bin/chopi" --config "$cfg" -- /bin/sh -c 'echo RAN'
+assert_contains     "$out" "overrides chopi's GitHub relay routing" "  -> with an informative error naming the cause"
+assert_not_contains "$out" "RAN"                                    "  -> and does not run the command"
 
 
 # ---------------------------------------------------------------------------
@@ -936,10 +933,10 @@ assert_not_contains "$code" "200"                  "an outgoing connection to a 
 # The config's in-sandbox PATH is system-only, so gh (a homebrew tool) must be invoked by
 # absolute path, like the other in-sandbox commands; the profile allows reading+exec under /opt.
 gh_bin="$(command -v gh)"
-api_deny="$(chopi_t "$gh_bin" api graphql -f query='{viewer{login}}' 2>&1)"; rc=$?
-assert_nonzero  "$rc"       "in-sandbox gh api graphql is refused"
-assert_contains "$api_deny" 'not an allowed API operation' "  -> gh reached the relay through its socket and displays the deny"
-assert_contains "$api_deny" 'HTTP 403'                     "  -> as the relay's own 403"
+assert_fail --desc "in-sandbox gh api graphql is refused" \
+    chopi_t "$gh_bin" api graphql -f query='{viewer{login}}'
+assert_contains "$out" 'not an allowed API operation' "  -> gh reached the relay through its socket and displays the deny"
+assert_contains "$out" 'HTTP 403'                     "  -> as the relay's own 403"
 
 # (6) Each session has a proxy of its own, which another session cannot reach. A first session
 # reports its proxy and waits; a second one, started meanwhile, tries going out through it.
@@ -949,7 +946,7 @@ chopi_t /bin/sh -c 'printf "%s\n" "$HTTP_PROXY" > handoff/proxy;
     for _ in $(seq 1 300); do [ -d handoff ] || exit 0; sleep 0.1; done' >/dev/null 2>&1 &
 first_session=$!
 for _ in {1..150}; do [ -s "$handoff/proxy" ] && break; sleep 0.1; done
-first_proxy="$(cat "$handoff/proxy" 2>/dev/null)"
+first_proxy="$(cat "$handoff/proxy" 2>/dev/null)" || true
 if [ -n "$first_proxy" ]; then
     # shellcheck disable=SC2016  # expands in the sandboxed shell, not here
     second_proxy="$(chopi_t /bin/sh -c 'printf "%s" "$HTTP_PROXY"' 2>/dev/null)"
@@ -962,7 +959,7 @@ else
     bad "the first session did not report its proxy"
 fi
 rm -rf "$handoff"
-wait "$first_session"
+wait "$first_session" || true
 
 # (7) A session's proxy stops with the session.
 first_port="${first_proxy##*:}"
@@ -991,7 +988,7 @@ else
     refs="$(chopi_relay git ls-remote https://github.com/octocat/Hello-World 2>/dev/null)"
     assert_contains "$refs" "refs/heads/master" "anonymous public fetch of a github repo works through the relay"
 
-    code="$(chopi_relay /usr/bin/curl -sS -o /dev/null -w '%{http_code}' --max-time 15 --noproxy '*' "https://github.com" 2>/dev/null)"
+    code="$(chopi_relay /usr/bin/curl -sS -o /dev/null -w '%{http_code}' --max-time 15 --noproxy '*' "https://github.com" 2>/dev/null)" || true
     assert_not_contains "$code" "200"           "a direct (non-relay) connection to github is blocked by the sandbox"
 fi
 
@@ -1224,7 +1221,7 @@ assert_eq "$code" "407"                            "  -> and no other"
 rm -rf "$ws_config"
 
 rm -rf "$steps"
-wait "$reload_session"
+wait "$reload_session" || true
 
 
 # ---------------------------------------------------------------------------
@@ -1264,7 +1261,7 @@ assert_eq "$workdir" "$gitrepo_real"                    "the command runs with t
 out="$(chopi_main /bin/sh -c "cat '$nested_wt/nested.txt' && echo READ_OK || echo READ_FAIL" 2>/dev/null)"
 assert_not_contains "$out" "NESTED_ONLY_MARKER"   "a nested sibling worktree's files are NOT readable"
 assert_contains     "$out" "READ_FAIL"             "  -> and that read fails"
-chopi_main /bin/sh -c "echo x > '$nested_wt/evil.txt'" >/dev/null 2>&1
+assert_fail chopi_main /bin/sh -c "echo x > '$nested_wt/evil.txt'"
 assert_absent "$nested_wt/evil.txt" "a write into a nested sibling worktree is denied (no file created)"
 out="$(chopi_main /bin/sh -c "cat '$external_wt/ext.txt' && echo READ_OK || echo READ_FAIL" 2>/dev/null)"
 assert_not_contains "$out" "EXTERNAL_ONLY_MARKER"  "an external worktree's files are NOT readable (safehouse's read grant is undone)"
@@ -1332,14 +1329,14 @@ assert_absent "$gitrepo_real/mp1.txt" "  -> the excluded file is really pruned f
 out="$(chopi_main /bin/sh -c "printf '/*\n' > '$sparse_checkout' && git sparse-checkout reapply && test -f mp1.txt && rm '$sparse_checkout' && echo RESTORE_OK" 2>/dev/null)"
 assert_contains "$out" "RESTORE_OK"                "  -> widening the patterns restores it, and the file is removable"
 git -C "$gitrepo" config --unset core.sparseCheckout
-chopi_main /bin/sh -c "echo '* filter=evil' > '$shared_git/info/attributes'" >/dev/null 2>&1
+assert_fail chopi_main /bin/sh -c "echo '* filter=evil' > '$shared_git/info/attributes'"
 assert_absent "$shared_git/info/attributes" "writing the shared .git/info/attributes is denied (no file created)"
 
 # Verify exec surface is set to read-only
 config_before="$(cat "$shared_git/config")"
-chopi_main /bin/sh -c "echo pwn > '$shared_git/hooks/post-commit'" >/dev/null 2>&1
+assert_fail chopi_main /bin/sh -c "echo pwn > '$shared_git/hooks/post-commit'"
 assert_absent "$shared_git/hooks/post-commit" "planting a hook in the shared .git/hooks is denied (no file created)"
-chopi_main git config core.hooksPath /tmp/evil >/dev/null 2>&1
+assert_fail chopi_main git config core.hooksPath /tmp/evil
 assert_eq "$(cat "$shared_git/config")" "$config_before" \
                                                    "the shared .git/config cannot be written from the sandbox"
 
@@ -1349,15 +1346,15 @@ out="$(chopi_main /bin/sh -c 'cd submod && echo more >> sub.txt && git add sub.t
 assert_contains "$out" "SUBCOMMIT_OK"              "a commit inside the main tree's submodule succeeds"
 main_sub_gitdir="$(realpath "$(git -C "$submod" rev-parse --absolute-git-dir)")"
 main_sub_dotgit_before="$(cat "$submod_dotgit")"
-chopi_main /bin/sh -c "echo 'gitdir: /tmp/evil' > '$submod_dotgit'" >/dev/null 2>&1
-chopi_main /bin/sh -c "echo pwn > '$main_sub_gitdir/hooks/post-checkout'"          >/dev/null 2>&1
+assert_fail chopi_main /bin/sh -c "echo 'gitdir: /tmp/evil' > '$submod_dotgit'"
+assert_fail chopi_main /bin/sh -c "echo pwn > '$main_sub_gitdir/hooks/post-checkout'"
 assert_eq "$(cat "$submod_dotgit")" "$main_sub_dotgit_before" \
                                                    "the submodule's .git pointer file cannot be rewritten from the sandbox"
 assert_absent "$main_sub_gitdir/hooks/post-checkout" "planting a hook in the submodule's gitdir is denied (no file created)"
 
 # A sibling worktree's admin dir stays unwritable (only holes for the MAIN checkout
 # state were poked).
-chopi_main /bin/sh -c "echo x > '$nested_wt_admin/config.worktree'" >/dev/null 2>&1
+assert_fail chopi_main /bin/sh -c "echo x > '$nested_wt_admin/config.worktree'"
 if [ -s "$nested_wt_admin/config.worktree" ]; then
     bad "writing a sibling worktree's admin dir is denied (file must stay empty/absent)"
 else
@@ -1390,16 +1387,16 @@ assert_not_contains "$out" "ROOT_ONLY_MARKER"      "the superproject's working f
 assert_contains     "$out" "READ_FAIL"             "  -> and that read fails"
 out="$(chopi_sub /bin/sh -c "cat '$shared_git/config' >/dev/null 2>&1 && echo READ_OK || echo READ_FAIL" 2>/dev/null)"
 assert_contains     "$out" "READ_FAIL"             "the superproject's .git/config is NOT readable"
-chopi_sub /bin/sh -c "echo x > '$gitrepo_real/super-evil.txt'" >/dev/null 2>&1
+assert_fail chopi_sub /bin/sh -c "echo x > '$gitrepo_real/super-evil.txt'"
 assert_absent "$gitrepo_real/super-evil.txt" "a write into the superproject's tree is denied (no file created)"
 
 # The submodule's own exec surface: its .git pointer file, the module config, the
 # module hooks/ -- all repointable-into-unsandboxed-execution, all read-only.
 sub_dotgit_before="$(cat "$submod_dotgit")"
 sub_cfg_before="$(cat "$sub_main_gitdir/config")"
-chopi_sub /bin/sh -c "echo 'gitdir: /tmp/evil' > '$submod_dotgit'" >/dev/null 2>&1
-chopi_sub git config core.hooksPath /tmp/evil >/dev/null 2>&1
-chopi_sub /bin/sh -c "echo pwn > '$sub_main_gitdir/hooks/post-commit'" >/dev/null 2>&1
+assert_fail chopi_sub /bin/sh -c "echo 'gitdir: /tmp/evil' > '$submod_dotgit'"
+assert_fail chopi_sub git config core.hooksPath /tmp/evil
+assert_fail chopi_sub /bin/sh -c "echo pwn > '$sub_main_gitdir/hooks/post-commit'"
 assert_eq "$(cat "$submod_dotgit")" "$sub_dotgit_before" \
                                                    "the submodule's .git pointer file cannot be rewritten from the sandbox"
 assert_eq "$(cat "$sub_main_gitdir/config")" "$sub_cfg_before" \
@@ -1411,7 +1408,7 @@ assert_absent "$sub_main_gitdir/hooks/post-commit" "planting a hook in the modul
 out="$(chopi_sub /bin/sh -c 'cd nested && echo more >> nested.txt && git add nested.txt && git -c user.email=w@t.t -c user.name=w commit -q -m subnested && echo NESTEDCOMMIT_OK' 2>/dev/null)"
 assert_contains "$out" "NESTEDCOMMIT_OK"           "a commit in the submodule's own nested submodule succeeds"
 nested_gd="$(realpath "$(git -C "$submod/nested" rev-parse --absolute-git-dir)")"
-chopi_sub /bin/sh -c "echo pwn > '$nested_gd/hooks/post-commit'" >/dev/null 2>&1
+assert_fail chopi_sub /bin/sh -c "echo pwn > '$nested_gd/hooks/post-commit'"
 assert_absent "$nested_gd/hooks/post-commit" "planting a hook in the nested submodule's gitdir is denied (no file created)"
 
 
@@ -1429,8 +1426,8 @@ out="$(chopi_sgd /bin/sh -c 'echo CHG > ./sgd.txt && git add sgd.txt && git comm
 assert_contains "$out" "COMMIT_OK"                 "a commit at a separate-git-dir root succeeds (detached gitdir writable on data paths)"
 
 sgd_dotgit_before="$(cat "$sgd_dotgit")"
-chopi_sgd /bin/sh -c "echo 'gitdir: /tmp/evil' > '$sgd_dotgit'" >/dev/null 2>&1
-chopi_sgd /bin/sh -c "echo pwn > '$sgdgit_real/hooks/post-commit'" >/dev/null 2>&1
+assert_fail chopi_sgd /bin/sh -c "echo 'gitdir: /tmp/evil' > '$sgd_dotgit'"
+assert_fail chopi_sgd /bin/sh -c "echo pwn > '$sgdgit_real/hooks/post-commit'"
 assert_eq "$(cat "$sgd_dotgit")" "$sgd_dotgit_before" \
                                                    "the root's .git pointer file cannot be rewritten from the sandbox"
 assert_absent "$sgdgit_real/hooks/post-commit" "planting a hook in the detached gitdir is denied (no file created)"
@@ -1467,7 +1464,7 @@ chopi_wt_claude() { chopi_wt "$claude_shim" "$@"; }
 workdir_wt="$(chopi_wt /bin/sh -c 'pwd' 2>/dev/null)"
 assert_eq "$workdir_wt" "$nested_wt2"                             "the command runs with the worktree as its workdir"
 
-chopi_wt /bin/sh -c 'echo HELLO > ./ws-file.txt' >/dev/null 2>&1
+assert_succeed chopi_wt /bin/sh -c 'echo HELLO > ./ws-file.txt'
 assert_eq "$(cat "$nested_wt2/ws-file.txt" 2>/dev/null)" "HELLO" \
                                                    "a write inside the worktree lands in the worktree"
 
@@ -1478,7 +1475,7 @@ assert_contains     "$out" "READ_FAIL"             "  -> and that read fails"
 out="$(chopi_wt /bin/sh -c "stat -f '%z' '$root_only' >/dev/null 2>&1 && echo STAT_OK || echo STAT_FAIL" 2>/dev/null)"
 assert_contains     "$out" "STAT_FAIL"             "the root repo's file METADATA is not readable either"
 # ...and unwritable.
-chopi_wt /bin/sh -c "echo x > '$gitrepo_real/root-evil.txt'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo x > '$gitrepo_real/root-evil.txt'"
 assert_absent "$gitrepo_real/root-evil.txt" "a write into the root repo's working tree is denied"
 
 # A sibling worktree nested under the repo root is unreadable.
@@ -1486,7 +1483,7 @@ out="$(chopi_wt /bin/sh -c "cat '$nested_wt/nested.txt' && echo READ_OK || echo 
 assert_not_contains "$out" "NESTED_ONLY_MARKER"   "a sibling worktree's working files are NOT readable"
 assert_contains     "$out" "READ_FAIL"             "  -> and that read fails"
 # ...and unwritable.
-chopi_wt /bin/sh -c "echo x > '$nested_wt/nested-evil.txt'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo x > '$nested_wt/nested-evil.txt'"
 assert_absent "$nested_wt/nested-evil.txt" "a write into a sibling worktree is denied"
 
 # An external worktree is unreadable too.
@@ -1494,7 +1491,7 @@ out="$(chopi_wt /bin/sh -c "cat '$external_wt/ext.txt' && echo READ_OK || echo R
 assert_not_contains "$out" "EXTERNAL_ONLY_MARKER"  "an external (outside-the-repo) worktree's files are NOT readable"
 assert_contains     "$out" "READ_FAIL"             "  -> and that read fails"
 # ...and unwritable.
-chopi_wt /bin/sh -c "echo x > '$external_wt/ext-evil.txt'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo x > '$external_wt/ext-evil.txt'"
 assert_absent "$external_wt/ext-evil.txt" "a write into an external worktree is denied"
 
 # A Claude context file above the repo root stays readable from the worktree (e.g. a developer-dir
@@ -1526,8 +1523,8 @@ assert_contains     "$out" "READ_FAIL"                "  -> and that read fails"
 
 # All those denied in-repo context files (root and mid-repo) exist right now, yet none
 # gate the run: a blind denial with no visible link is chopi's own isolation at work.
-out="$(chopi_wt_claude -c 'echo RAN' 2>/dev/null)"; rc=$?
-assert_zero     "$rc"        "denied in-repo ancestor context files do NOT refuse the worktree run"
+assert_succeed --desc "denied in-repo ancestor context files do NOT refuse the worktree run" \
+    chopi_wt_claude -c 'echo RAN'
 assert_contains "$out" "RAN" "  -> the command runs"
 
 # An unreadable symlinked context file ABOVE the repo root, by contrast, refuses the
@@ -1535,10 +1532,10 @@ assert_contains "$out" "RAN" "  -> the command runs"
 printf 'x\n' > "$base/wt-link-target.md"
 rm "$base/CLAUDE.md"
 ln -s "$base/wt-link-target.md" "$base/CLAUDE.md"
-both="$(chopi_wt_claude -c 'echo RAN' 2>&1)"; rc=$?
-assert_nonzero      "$rc"   "an unreadable symlinked CLAUDE.md above the repo root refuses the worktree run"
-assert_contains     "$both" "$base/wt-link-target.md  (symlink target of $base/CLAUDE.md)" "  -> naming the resolved target and the link it came from"
-assert_not_contains "$both" "RAN"                                          "  -> and does not run the command"
+assert_fail --desc "an unreadable symlinked CLAUDE.md above the repo root refuses the worktree run" \
+    chopi_wt_claude -c 'echo RAN'
+assert_contains     "$out" "$base/wt-link-target.md  (symlink target of $base/CLAUDE.md)" "  -> naming the resolved target and the link it came from"
+assert_not_contains "$out" "RAN"                                           "  -> and does not run the command"
 # Undo for the following tests.
 rm "$base/CLAUDE.md"
 printf 'ABOVE_REPO_CLAUDE_MARKER\n' > "$base/CLAUDE.md"
@@ -1548,21 +1545,20 @@ printf 'ABOVE_REPO_CLAUDE_MARKER\n' > "$base/CLAUDE.md"
 # is unrealistic; but at least mention the possibility in the refusal message.
 printf 'IN_REPO_IMPORT_MARKER\n' > "$gitrepo_real/team-conventions.md"
 printf 'ABOVE_REPO_CLAUDE_MARKER\n@%s/team-conventions.md\n' "$gitrepo_real" > "$base/CLAUDE.md"
-both="$(chopi_wt_claude -c 'echo RAN' 2>&1)"; rc=$?
-assert_nonzero      "$rc"                                                                      "an isolation-denied in-repo @-import refuses the worktree run"
-assert_contains     "$both" "$gitrepo_real/team-conventions.md  (imported by $base/CLAUDE.md)" "  -> listing it with its importer"
-assert_contains     "$both" "a grant cannot cover an @-import"                                 "  -> and noting that a grant can't fix an isolation-zone import"
-assert_not_contains "$both" "RAN"                                                              "  -> and does not run the command"
+assert_fail --desc "an isolation-denied in-repo @-import refuses the worktree run" chopi_wt_claude -c 'echo RAN'
+assert_contains     "$out" "$gitrepo_real/team-conventions.md  (imported by $base/CLAUDE.md)" "  -> listing it with its importer"
+assert_contains     "$out" "a grant cannot cover an @-import"                                 "  -> and noting that a grant can't fix an isolation-zone import"
+assert_not_contains "$out" "RAN"                                                              "  -> and does not run the command"
 
 # An ungranted @-import OUTSIDE the repo also refuses the worktree run; there, the user
 # can grant the missing dir.
 mkdir -p "$base/wt-notes"
 printf 'x\n' > "$base/wt-notes/style.md"
 printf 'ABOVE_REPO_CLAUDE_MARKER\n@%s/wt-notes/style.md\n' "$base" > "$base/CLAUDE.md"
-both="$(chopi_wt_claude -c 'echo RAN' 2>&1)"; rc=$?
-assert_nonzero      "$rc"                                                            "an ungranted above-the-repo @-import still refuses the worktree run"
-assert_contains     "$both" "$base/wt-notes/style.md  (imported by $base/CLAUDE.md)" "  -> listing it with its importer"
-assert_not_contains "$both" "RAN"                                                    "  -> and does not run the command"
+assert_fail --desc "an ungranted above-the-repo @-import still refuses the worktree run" \
+    chopi_wt_claude -c 'echo RAN'
+assert_contains     "$out" "$base/wt-notes/style.md  (imported by $base/CLAUDE.md)" "  -> listing it with its importer"
+assert_not_contains "$out" "RAN"                                                    "  -> and does not run the command"
 
 # Undo for the following tests.
 rm "$gitrepo_real/team-conventions.md"
@@ -1600,23 +1596,25 @@ assert_eq "$out" "REUSED"                          "re-running --worktree reuses
 # -- The shared .git is READABLE but code-execution paths are NOT WRITABLE ---------------
 config_before="$(cat "$shared_git/config")"
 
-chopi_wt /bin/sh -c "echo pwn > '$shared_git/hooks/post-checkout'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo pwn > '$shared_git/hooks/post-checkout'"
 assert_absent "$shared_git/hooks/post-checkout" "planting a hook in the shared .git/hooks is denied (no file created)"
 
 # `git config` from the linked worktree targets the shared .git/config (no
 # extensions.worktreeConfig here), so it is denied and the file stays byte-identical.
-chopi_wt git config core.hooksPath /tmp/evil >/dev/null 2>&1
+assert_fail chopi_wt git config core.hooksPath /tmp/evil
+assert_eq "$(cat "$shared_git/config")" "$config_before" \
+                                                   "the shared .git/config cannot be written from the worktree's sandbox"
 
 # An [include]/[includeIf] path= in a pre-existing config could point at any of these;
 # leaving them writable would reopen the hole. All are under the default write-deny.
-chopi_wt /bin/sh -c "echo x > '$shared_git/config.local'"    >/dev/null 2>&1
-chopi_wt /bin/sh -c "echo '* filter=evil' > '$shared_git/info/attributes'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo x > '$shared_git/config.local'"
+assert_fail chopi_wt /bin/sh -c "echo '* filter=evil' > '$shared_git/info/attributes'"
 for f in config.local info/attributes; do
     assert_absent "$shared_git/$f" "writing shared .git/$f is denied (no file created)"
 done
 
 # A sibling worktree's admin dir is denied
-chopi_wt /bin/sh -c "echo x > '$nested_wt_admin/config.worktree'" >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo x > '$nested_wt_admin/config.worktree'"
 if [ -s "$nested_wt_admin/config.worktree" ]; then
     bad "writing a sibling worktree's admin dir is denied (file must stay empty/absent)"
 else
@@ -1628,8 +1626,8 @@ wt_dotgit="$nested_wt2/.git"
 wt_commondir="$nested_wt2_admin/commondir"
 dotgit_before="$(cat "$wt_dotgit")"
 commondir_before="$(cat "$wt_commondir")"
-chopi_wt /bin/sh -c "echo 'gitdir: /tmp/evil-admin' > '$wt_dotgit'"   >/dev/null 2>&1
-chopi_wt /bin/sh -c "echo '/tmp/evil-common' > '$wt_commondir'"       >/dev/null 2>&1
+assert_fail chopi_wt /bin/sh -c "echo 'gitdir: /tmp/evil-admin' > '$wt_dotgit'"
+assert_fail chopi_wt /bin/sh -c "echo '/tmp/evil-common' > '$wt_commondir'"
 assert_eq "$(cat "$wt_dotgit")" "$dotgit_before" \
                                                    "the worktree's own .git pointer file cannot be rewritten from the sandbox"
 assert_eq "$(cat "$wt_commondir")" "$commondir_before" \
@@ -1641,9 +1639,9 @@ for sub_main_wt in "$nested_wt2_sub" "$nested_wt2_sub/nested"; do
     sub_gitdir="$(realpath "$(git -C "$sub_main_wt" rev-parse --absolute-git-dir 2>/dev/null)" 2>/dev/null)"
     sub_dotgit_before="$(cat "$sub_main_wt/.git")"
     sub_config_before="$(cat "$sub_gitdir/config")"
-    chopi_wt /bin/sh -c "echo 'gitdir: /tmp/evil' > '$sub_main_wt/.git'"    >/dev/null 2>&1
-    chopi_wt /bin/sh -c "printf '[core]\n' > '$sub_gitdir/config'"              >/dev/null 2>&1
-    chopi_wt /bin/sh -c "echo pwn > '$sub_gitdir/hooks/post-checkout'"          >/dev/null 2>&1
+    assert_fail chopi_wt /bin/sh -c "echo 'gitdir: /tmp/evil' > '$sub_main_wt/.git'"
+    assert_fail chopi_wt /bin/sh -c "printf '[core]\n' > '$sub_gitdir/config'"
+    assert_fail chopi_wt /bin/sh -c "echo pwn > '$sub_gitdir/hooks/post-checkout'"
     assert_eq "$(cat "$sub_main_wt/.git")" "$sub_dotgit_before" \
                                                    "submodule '$sub_rel': its .git pointer file cannot be rewritten from the sandbox"
     assert_eq "$(cat "$sub_gitdir/config")" "$sub_config_before" \
@@ -1657,8 +1655,8 @@ assert_contains "$out" "COMMIT_OK"                 "a commit inside the worktree
 
 out="$(chopi_wt /bin/sh -c 'git push 2>&1 && echo PUSH_OK' 2>/dev/null)"
 assert_contains "$out" "PUSH_OK"                   "bare git push (pre-recorded upstream) succeeds from the sandbox"
-git -C "$dummy_origin" rev-parse --verify --quiet refs/heads/nested_wt2 >/dev/null
-assert_zero "$?" "  -> and the branch landed in the origin"
+assert_succeed --desc "  -> and the branch landed in the origin" \
+    git -C "$dummy_origin" rev-parse --verify --quiet refs/heads/nested_wt2
 
 # branch create/delete writes refs with a packed backend.
 out="$(chopi_wt /bin/sh -c 'git pack-refs --all && git branch tmpbr && git branch -d tmpbr && echo PACK_OK' 2>/dev/null)"
@@ -1679,8 +1677,7 @@ assert_contains "$out" "NESTEDCOMMIT_OK"           "a commit inside the NESTED s
 # `git submodule update` is expected to fail loudly with the config untouched
 sub_cfg="$(realpath "$(git -C "$nested_wt2_sub" rev-parse --absolute-git-dir)")/config"
 sub_cfg_before="$(cat "$sub_cfg")"
-out="$(chopi_wt git submodule update 2>&1 >/dev/null)"; rc=$?
-assert_nonzero "$rc" "in-sandbox git submodule update fails"
+assert_fail --desc "in-sandbox git submodule update fails" chopi_wt git submodule update
 assert_contains "$out" "core.worktree"             "  -> naming the denied core.worktree write"
 assert_eq "$(cat "$sub_cfg")" "$sub_cfg_before"    "  -> and the submodule's config is untouched"
 
@@ -1707,14 +1704,14 @@ setup_marker="$base/setup-marker.txt"
 write_cfg "$wt_cfg" \
     "CHOPI_SAFEHOUSE_FLAGS=( --enable xcode )" \
     "CHOPI_WORKTREE_SETUP=( 'echo \"\$CHOPI_WORKTREE_NAME\" > \"$setup_marker\"' )"
-( cd "$gitrepo" && "$repo/bin/chopi" --worktree wtcfg --config "$wt_cfg" -- /bin/sh -c 'true' ) >/dev/null 2>&1
+assert_succeed in_dir "$gitrepo" "$repo/bin/chopi" --worktree wtcfg --config "$wt_cfg" -- /bin/sh -c 'true'
 assert_eq "$(cat "$setup_marker" 2>/dev/null)" "wtcfg" \
     "a custom CHOPI_WORKTREE_SETUP command runs (unsandboxed) with CHOPI_WORKTREE_NAME set"
 
 # --worktree mode refuses a config without CHOPI_WORKTREE_SETUP
-out="$(cd "$gitrepo" && "$repo/bin/chopi" --worktree wtnone --config "$cfg" -- /bin/sh -c 'true' 2>&1)"; st=$?
-assert_contains "$out" "CHOPI_WORKTREE_SETUP" "--worktree refuses a config without CHOPI_WORKTREE_SETUP"
-assert_nonzero "$st" "  -> and exits non-zero"
+assert_fail --desc "--worktree refuses a config without CHOPI_WORKTREE_SETUP" \
+    in_dir "$gitrepo" "$repo/bin/chopi" --worktree wtnone --config "$cfg" -- /bin/sh -c 'true'
+assert_contains "$out" "CHOPI_WORKTREE_SETUP" "  -> naming it"
 assert_absent "$gitrepo/.worktrees/wtnone" "  -> and no worktree is created"
 
 # --config placement is checked against the WORKTREE (the dir actually sandboxed), not
@@ -1724,18 +1721,18 @@ assert_absent "$gitrepo/.worktrees/wtnone" "  -> and no worktree is created"
 #       refuse it.)
 repo_cfg="$gitrepo_real/wt-repo-cfg.sh"          # in the repo, outside the worktree
 write_cfg "$repo_cfg" --template "CHOPI_SAFEHOUSE_FLAGS=()"
-out="$(cd "$gitrepo" && "$repo/bin/chopi" --worktree nested_wt2 --config "$repo_cfg" -- /bin/sh -c 'echo CFG_OK' 2>&1)"; st=$?
-assert_contains "$out" "CFG_OK"                    "a --config in the repo but outside the target worktree is allowed"
-assert_zero "$st" "  -> and the run succeeds"
+assert_succeed --desc "a --config in the repo but outside the target worktree is allowed" \
+    in_dir "$gitrepo" "$repo/bin/chopi" --worktree nested_wt2 --config "$repo_cfg" -- /bin/sh -c 'echo CFG_OK'
+assert_contains "$out" "CFG_OK" "  -> and the command runs"
 #   (b) A config INSIDE the target worktree is refused -- the sandboxed command has
 #       read/write there and could rewrite the policy that confines its next run.
 #       (Checking the invocation dir would miss it entirely.)
 inside_cfg="$nested_wt2/inside-cfg.sh"           # inside the worktree (writable by the command)
 write_cfg "$inside_cfg" --template "CHOPI_SAFEHOUSE_FLAGS=()"
-out="$(cd "$gitrepo" && "$repo/bin/chopi" --worktree nested_wt2 --config "$inside_cfg" -- /bin/sh -c 'echo NOPE' 2>&1)"; st=$?
-assert_contains "$out" "is inside the workspace" "a --config inside the target worktree is refused"
+assert_fail --desc "a --config inside the target worktree is refused" \
+    in_dir "$gitrepo" "$repo/bin/chopi" --worktree nested_wt2 --config "$inside_cfg" -- /bin/sh -c 'echo NOPE'
+assert_contains "$out" "is inside the workspace" "  -> saying why"
 assert_not_contains "$out" "NOPE"                  "  -> and the command never runs"
-assert_nonzero "$st" "  -> and it exits non-zero"
 
 
 # ---------------------------------------------------------------------------

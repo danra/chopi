@@ -32,6 +32,7 @@ SHELL_SOURCES = \
 	.internal/workspace-sandbox-loader.sh \
 	config/templates/sandbox.template.sh \
 	test/lib.sh \
+	test/lib-test.sh \
 	test/caddyfile-lint.sh \
 	test/in-sandbox-wrapper.sh \
 	test/github-relays-caddyfile.sh \
@@ -62,6 +63,7 @@ build:
 
 test:
 	@$(MAKE) -C $(PROXY_DIR) test
+	@./test/lib-test.sh
 	@./test/in-sandbox-wrapper.sh
 	@./test/github-relays-caddyfile.sh
 	@./test/github-relay-reroute.sh

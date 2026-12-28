@@ -13,7 +13,7 @@ header "test/claude-context-reads.sh -- unit tests for the Claude context read p
 
 # Exported so any temporaries land here too.
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # Emit the profile for RUN_DIR and print its contents.
 claude_context_reads_profile() {
@@ -27,12 +27,9 @@ claude_context_reads_profile() {
 build_profile() {
     arity 1
     local desc="$1"
-    profile="$(claude_context_reads_profile "$work")"
-    assert_zero "$?" "writing the profile exits zero ($desc)"
+    assert_succeed --desc "writing the profile exits zero ($desc)" claude_context_reads_profile "$work"
+    profile="$out"
 }
-
-# Captured exit codes below rely on errexit being off.
-set +e
 
 
 # ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@
 #
 # Assert the generated Caddyfile structure and that the path matchers accept/reject the right paths.
 
-set -uo pipefail
+set -euo pipefail
 
 _test_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$_test_dir/../.internal/util.sh"
@@ -12,7 +12,7 @@ _test_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 RENDER="$CHOPI_DIR/.internal/github-relays-caddyfile.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/chopi-github-relay.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "$WORK"; require_finished' EXIT
 
 # extract_re FILE MATCHER -- the regex from a "@MATCHER path_regexp <re>" line
 extract_re() { arity 2; local file="$1" matcher="$2"; grep -E "@$matcher path_regexp " "$file" | sed -E 's/.*path_regexp //'; }
@@ -97,7 +97,7 @@ assert_eq "$auth_count" 5 "credential headers are injected in exactly five place
 # The filled credential holds a space ("Basic ...", "Bearer ..."), and Caddy parses an unquoted
 # spaced header_up value as its 3-arg find-replace form: the config validates and the relay starts
 # cleanly, but the route sends no credential at all. Only this render-level check pins the quoting.
-bare_auth="$(grep 'header_up Authorization' "$cf" | grep -vE '"@@CHOPI_(API_)?AUTH@@"$')"
+bare_auth="$(grep 'header_up Authorization' "$cf" | grep -vE '"@@CHOPI_(API_)?AUTH@@"$' || true)"
 assert_eq "$bare_auth" "" "every credential injection quotes its slot (unquoted would silently send no credential)"
 
 ghproxy_block="$(awk '/^\(ghproxy\)/{f=1} f{print; if (/^}/) exit}' "$cf")"
@@ -314,16 +314,16 @@ assert_not_contains "$repo_only" '@api_code_search' "owner/repo entries alone: n
 assert_not_contains "$repo_only" '@api_org_alerts'  "owner/repo entries alone: no org alerts route"
 
 echo "-- invalid entries are rejected (fail closed, non-zero exit) --"
-"$RENDER" 'no-slash-here' >/dev/null 2>&1; assert_nonzero "$?" "entry without owner/repo rejected"
-"$RENDER" 'own er/repo'   >/dev/null 2>"$WORK/err"; assert_nonzero "$?" "entry with illegal char rejected"
-assert_contains "$(cat "$WORK/err")" 'using only A-Za-z0-9._-' "  -> naming the allowed characters"
+assert_fail --desc "entry without owner/repo rejected" "$RENDER" 'no-slash-here'
+assert_fail --desc "entry with illegal char rejected" "$RENDER" 'own er/repo'
+assert_contains "$out" 'using only A-Za-z0-9._-' "  -> naming the allowed characters"
 
 echo "-- github-relays-config.sh: the config with its credentials, as chopi-smokescreen runs it --"
 CONFIG="$CHOPI_DIR/.internal/github-relays-config.sh"
 # No gh on PATH: the token is the environment's or none, whatever gh the machine is logged in with.
 nogh=(env -u GH_TOKEN -u GITHUB_TOKEN PATH=/usr/bin:/bin)
-out="$("${nogh[@]}" GH_TOKEN=the-token "$CONFIG" 'octocat/*' 2>"$WORK/err")"; st=$?
-assert_zero "$st" "an allowlist with entries and a token renders"
+out="$("${nogh[@]}" GH_TOKEN=the-token "$CONFIG" 'octocat/*' 2>"$WORK/err")"
+ok "an allowlist with entries and a token renders"
 assert_contains "$out" "$(gh_basic_auth_header the-token)" "  -> with the git relay's credential filled in"
 assert_contains "$out" "$(gh_bearer_auth_header the-token)" "  -> and the API relay's"
 assert_not_contains "$out" '@@CHOPI_' "  -> leaving no credential slot"
@@ -331,17 +331,15 @@ assert_eq "$(cat "$WORK/err")" "" "  -> saying nothing"
 out="$("${nogh[@]}" GITHUB_TOKEN=other-token "$CONFIG" 'octocat/*' 2>/dev/null)"
 assert_contains "$out" "$(gh_bearer_auth_header other-token)" "GITHUB_TOKEN serves where GH_TOKEN isn't set"
 
-out="$("${nogh[@]}" "$CONFIG" 'octocat/*' 2>"$WORK/err")"; st=$?
+st=0; out="$("${nogh[@]}" "$CONFIG" 'octocat/*' 2>"$WORK/err")" || st=$?
 assert_nonzero "$st" "an allowlist with entries and no token is refused"
 assert_eq "$out" "" "  -> printing no config"
 assert_contains "$(cat "$WORK/err")" "no GitHub token is set" "  -> saying why"
 
-out="$("${nogh[@]}" "$CONFIG" 2>"$WORK/err")"; st=$?
-assert_zero "$st" "an empty allowlist renders with no token"
-assert_contains "$(cat "$WORK/err")" "the GitHub allowlist is empty" "  -> noting what that leaves"
+assert_succeed --desc "an empty allowlist renders with no token" "${nogh[@]}" "$CONFIG"
+assert_contains "$out" "the GitHub allowlist is empty" "  -> noting what that leaves"
 
-"${nogh[@]}" GH_TOKEN=t "$CONFIG" no-slash-here >/dev/null 2>"$WORK/err"; st=$?
-assert_nonzero "$st" "an invalid allowlist is refused"
-assert_contains "$(cat "$WORK/err")" "could not render" "  -> saying so"
+assert_fail --desc "an invalid allowlist is refused" "${nogh[@]}" GH_TOKEN=t "$CONFIG" no-slash-here
+assert_contains "$out" "could not render" "  -> saying so"
 
 summary

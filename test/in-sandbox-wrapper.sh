@@ -24,7 +24,7 @@ WRAP="$repo/.internal/in-sandbox-wrapper.sh"
 
 # Exported so the scripts under test leave their temporaries here too.
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # The wrapper's `env bash` finds macOS's bash 3.2 in a session whose PATH holds no newer bash: run
 # it on that here, so a newer bash's features fail here as they would in such a session.
@@ -62,31 +62,28 @@ chmod +x "$cleanup_script"
 # inert for both git and the wrapper, so they need no scrubbing.)
 scrubbed() { env -u GIT_CONFIG_COUNT "$@"; }
 
-# Captured exit codes below rely on errexit being off.
-set +e
-
 
 # ---------------------------------------------------------------------------
 echo "appending into a fresh environment"
 # ---------------------------------------------------------------------------
-out="$(scrubbed "$WRAP" "$cleanup_script" gc.auto=0 maintenance.auto=false -- /bin/sh -c \
-    'echo "$GIT_CONFIG_COUNT|$GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0|$GIT_CONFIG_KEY_1=$GIT_CONFIG_VALUE_1"')"
+assert_succeed scrubbed "$WRAP" "$cleanup_script" gc.auto=0 maintenance.auto=false -- /bin/sh -c \
+    'echo "$GIT_CONFIG_COUNT|$GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0|$GIT_CONFIG_KEY_1=$GIT_CONFIG_VALUE_1"'
 assert_eq "$out" "2|gc.auto=0|maintenance.auto=false" \
     "with GIT_CONFIG_COUNT unset, pairs land at indices 0.. and COUNT is set"
 
-out="$(scrubbed "$WRAP" "$cleanup_script" 'alias.lg=log --pretty=%h' -- /bin/sh -c 'echo "$GIT_CONFIG_VALUE_0"')"
+assert_succeed scrubbed "$WRAP" "$cleanup_script" 'alias.lg=log --pretty=%h' -- /bin/sh -c 'echo "$GIT_CONFIG_VALUE_0"'
 assert_eq "$out" "log --pretty=%h" "a value containing '=' splits on the FIRST '=' only"
 
-out="$(scrubbed "$WRAP" "$cleanup_script" -- /bin/sh -c 'echo "count=$GIT_CONFIG_COUNT"')"
+assert_succeed scrubbed "$WRAP" "$cleanup_script" -- /bin/sh -c 'echo "count=$GIT_CONFIG_COUNT"'
 assert_eq "$out" "count=0" "zero pairs is a passthrough (COUNT pinned to 0 -- no entries)"
 
 
 # ---------------------------------------------------------------------------
 echo "merging with pre-existing GIT_CONFIG_* entries"
 # ---------------------------------------------------------------------------
-out="$(env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.key GIT_CONFIG_VALUE_0=uservalue \
+assert_succeed env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.key GIT_CONFIG_VALUE_0=uservalue \
     "$WRAP" "$cleanup_script" gc.auto=0 -- /bin/sh -c \
-    'echo "$GIT_CONFIG_COUNT|$GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0|$GIT_CONFIG_KEY_1=$GIT_CONFIG_VALUE_1"')"
+    'echo "$GIT_CONFIG_COUNT|$GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0|$GIT_CONFIG_KEY_1=$GIT_CONFIG_VALUE_1"'
 assert_eq "$out" "2|user.key=uservalue|gc.auto=0" \
     "pre-existing entries are preserved; appends continue at the next index"
 
@@ -95,8 +92,8 @@ assert_eq "$out" "2|user.key=uservalue|gc.auto=0" \
 # already in the environment.
 tmp="$(mktemp -d)"
 git init -q "$tmp/r"
-out="$(cd "$tmp/r" && env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=chopi.t GIT_CONFIG_VALUE_0=preexisting \
-    "$WRAP" "$cleanup_script" chopi.t=appended -- git config chopi.t)"
+assert_succeed in_dir "$tmp/r" env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=chopi.t GIT_CONFIG_VALUE_0=preexisting \
+    "$WRAP" "$cleanup_script" chopi.t=appended -- git config chopi.t
 assert_eq "$out" "appended" "git resolves a conflicting single-valued key to the APPENDED entry"
 
 
@@ -104,34 +101,32 @@ assert_eq "$out" "appended" "git resolves a conflicting single-valued key to the
 echo "run the command, then the cleanup, in the same (confined) process"
 # ---------------------------------------------------------------------------
 : > "$cleanup_marker"
-out="$(scrubbed "$WRAP" "$cleanup_script" gc.auto=0 -- \
-    /bin/sh -c 'echo "cfg=$GIT_CONFIG_COUNT:$GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0"')"; rc=$?
-assert_zero "$rc"                              "the command's exit code propagates"
+assert_succeed --desc "the command's exit code propagates" scrubbed "$WRAP" "$cleanup_script" gc.auto=0 -- \
+    /bin/sh -c 'echo "cfg=$GIT_CONFIG_COUNT:$GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0"'
 assert_eq "$out" "cfg=1:gc.auto=0"             "  -> git config is still forwarded"
 assert_eq "$(cat "$cleanup_marker")" "CLEANUP" "  -> the cleanup runs afterward"
 
 : > "$cleanup_marker"
-rc=0; scrubbed "$WRAP" "$cleanup_script" a.b=c -- /bin/sh -c 'exit 7' || rc=$?
-assert_eq "$rc" "7"                            "the wrapped command's exit code propagates"
+assert_fail scrubbed "$WRAP" "$cleanup_script" a.b=c -- /bin/sh -c 'exit 7'
+assert_eq "$st" "7"                            "the wrapped command's exit code propagates"
 assert_eq "$(cat "$cleanup_marker")" "CLEANUP" "  -> and the cleanup still runs"
 
 # A missing command is still named and non-zero, now via the child-run path (not exec).
-out=""; rc=0; out="$(scrubbed "$WRAP" "$cleanup_script" -- /no/such/cmd 2>&1)" || rc=$?
-assert_contains "$out" "/no/such/cmd" "a missing command is named in the error"
-assert_nonzero "$rc" "  -> and exits non-zero"
+assert_fail --desc "a missing command exits non-zero" scrubbed "$WRAP" "$cleanup_script" -- /no/such/cmd
+assert_contains "$out" "/no/such/cmd" "  -> and is named in the error"
 
 # The command must stay interruptible -- SIGINT reaches it with its default disposition -- and the
 # cleanup must still run when it is interrupted. The command SIGINTs itself; were it NOT interruptible
 # it would fall through to `sleep` and exit 0 after a delay instead of dying 128+SIGINT.
 : > "$cleanup_marker"
-rc=0; scrubbed "$WRAP" "$cleanup_script" -- /bin/sh -c 'kill -INT $$; sleep 1' || rc=$?
-assert_eq "$rc" "130"                          "the command is interruptible (dies 128+SIGINT)"
+assert_fail scrubbed "$WRAP" "$cleanup_script" -- /bin/sh -c 'kill -INT $$; sleep 1'
+assert_eq "$st" "130"                          "the command is interruptible (dies 128+SIGINT)"
 assert_eq "$(cat "$cleanup_marker")" "CLEANUP" "  -> and the cleanup runs despite the interrupt"
 
 # A SIGINT that also hits the wrapper (as a terminal Ctrl-C to the foreground group would): the
 # wrapper must survive it (its trap) and still run the cleanup.
 : > "$cleanup_marker"
-rc=0; scrubbed "$WRAP" "$cleanup_script" -- /bin/sh -c 'kill -INT $PPID; kill -INT $$; sleep 1' || rc=$?
+assert_fail scrubbed "$WRAP" "$cleanup_script" -- /bin/sh -c 'kill -INT $PPID; kill -INT $$; sleep 1'
 assert_eq "$(cat "$cleanup_marker")" "CLEANUP" "the wrapper survives its own SIGINT and still runs the cleanup"
 
 
@@ -147,9 +142,9 @@ edited_dir="$TMPDIR/edited-wrapper"; mkdir -p "$edited_dir"
 for lib in "${CHOPI_IN_SANDBOX_LIBS[@]}"; do cp "$repo/.internal/$lib" "$edited_dir/"; done
 cp "$WRAP" "$edited_dir/wrapper.sh"
 leak_marker="$TMPDIR/leak-marker"; rm -f "$leak_marker"
-rc=0; scrubbed "$edited_dir/wrapper.sh" "$cleanup_script" -- /bin/sh -c \
-    "echo touch $leak_marker >> $edited_dir/wrapper.sh; exit 7" || rc=$?
-assert_eq "$rc" "7" "the command's exit code propagates despite the mid-run edit"
+assert_fail scrubbed "$edited_dir/wrapper.sh" "$cleanup_script" -- /bin/sh -c \
+    "echo touch $leak_marker >> $edited_dir/wrapper.sh; exit 7"
+assert_eq "$st" "7" "the command's exit code propagates despite the mid-run edit"
 assert_absent "$leak_marker" "  -> the line appended mid-run is never executed"
 
 
@@ -160,10 +155,9 @@ relay_pairs=()
 while IFS= read -r pair; do relay_pairs+=("$pair"); done < <(github_relay_git_config "$GITHUB_RELAY_PORT")
 empty_global="$TMPDIR/empty.gitconfig"; : > "$empty_global"
 
-out=""; rc=0
-out="$(env -u GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL="$empty_global" \
-    "$WRAP" "$cleanup_script" "${relay_pairs[@]}" -- git ls-remote --get-url https://github.com/o/r)" || rc=$?
-assert_zero "$rc"             "chopi's rewrites, passed as pairs, satisfy the gate"
+assert_succeed --desc "chopi's rewrites, passed as pairs, satisfy the gate" \
+    env -u GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL="$empty_global" \
+    "$WRAP" "$cleanup_script" "${relay_pairs[@]}" -- git ls-remote --get-url https://github.com/o/r
 assert_eq "$out" "$relay/o/r" "  -> and the command itself sees github rerouted to the relay"
 
 # A competing insteadOf of the same prefix in an earlier-read scope (here: global) wins the
@@ -172,12 +166,11 @@ assert_eq "$out" "$relay/o/r" "  -> and the command itself sees github rerouted 
 competing_global="$TMPDIR/competing.gitconfig"
 printf '[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n' > "$competing_global"
 : > "$cleanup_marker"
-out=""; rc=0
-out="$(env -u GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL="$competing_global" \
-    "$WRAP" "$cleanup_script" "${relay_pairs[@]}" -- /bin/sh -c 'echo RAN' 2>&1)" || rc=$?
-assert_contains     "$out" "overrides chopi's GitHub relay routing" "a competing insteadOf that overrides the reroute is refused"
+assert_fail --desc "a competing insteadOf that overrides the reroute is refused" \
+    env -u GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL="$competing_global" \
+    "$WRAP" "$cleanup_script" "${relay_pairs[@]}" -- /bin/sh -c 'echo RAN'
+assert_contains     "$out" "overrides chopi's GitHub relay routing" "  -> saying why"
 assert_not_contains "$out" "RAN"                                    "  -> and the command does not run"
-assert_nonzero "$rc" "  -> and exits non-zero"
 assert_eq "$(cat "$cleanup_marker")" "" "  -> the cleanup is not run (no command ran)"
 
 # A git that can't run at all fails the gate too, which must not read as a competing rewrite.
@@ -185,23 +178,21 @@ broken_git_dir="$TMPDIR/broken-git"; mkdir -p "$broken_git_dir"
 printf '#!/bin/sh\necho "xcode-select: error: No developer tools were found" >&2\nexit 1\n' \
     > "$broken_git_dir/git"
 chmod +x "$broken_git_dir/git"
-out=""; rc=0
-out="$(env -u GIT_CONFIG_COUNT PATH="$broken_git_dir:$PATH" GIT_CONFIG_GLOBAL="$empty_global" \
-    "$WRAP" "$cleanup_script" "${relay_pairs[@]}" -- /bin/sh -c 'echo RAN' 2>&1)" || rc=$?
-assert_contains     "$out" "git fails in the sandbox"    "a git that cannot run is refused as such"
+assert_fail --desc "a git that cannot run is refused" \
+    env -u GIT_CONFIG_COUNT PATH="$broken_git_dir:$PATH" GIT_CONFIG_GLOBAL="$empty_global" \
+    "$WRAP" "$cleanup_script" "${relay_pairs[@]}" -- /bin/sh -c 'echo RAN'
+assert_contains     "$out" "git fails in the sandbox"    "  -> as such"
 assert_contains     "$out" "No developer tools were found" "  -> showing git's own error"
 assert_not_contains "$out" "insteadOf"                   "  -> not blamed on a competing rewrite"
 assert_not_contains "$out" "RAN"                         "  -> and the command does not run"
-assert_nonzero "$rc" "  -> and exits non-zero"
 
 # The gate checks against the GitHub relay's port, which only chopi knows.
 : > "$cleanup_marker"
-out=""; rc=0
-out="$(env -u GIT_CONFIG_COUNT -u CHOPI_GITHUB_RELAY_PORT \
-    "$WRAP" "$cleanup_script" "${relay_pairs[@]}" -- /bin/sh -c 'echo RAN' 2>&1)" || rc=$?
-assert_contains     "$out" "CHOPI_GITHUB_RELAY_PORT is not set" "a run without the relay port is refused"
+assert_fail --desc "a run without the relay port is refused" \
+    env -u GIT_CONFIG_COUNT -u CHOPI_GITHUB_RELAY_PORT \
+    "$WRAP" "$cleanup_script" "${relay_pairs[@]}" -- /bin/sh -c 'echo RAN'
+assert_contains     "$out" "CHOPI_GITHUB_RELAY_PORT is not set" "  -> saying why"
 assert_not_contains "$out" "RAN"                                "  -> and the command does not run"
-assert_nonzero "$rc" "  -> and exits non-zero"
 assert_eq "$(cat "$cleanup_marker")" "" "  -> the cleanup is not run (no command ran)"
 
 # ---------------------------------------------------------------------------
@@ -225,46 +216,42 @@ printf 'n\n'         > "$gate_dir/notes.md"
 printf '#!/bin/sh\necho RAN\n' > "$gate_dir/claude"
 chmod +x "$gate_dir/claude"
 
-both=""; rc=0
-both="$( (cd "$gate_dir/ws" && scrubbed CHOPI_TEST_DENY="$gate_real/notes.md" \
-    "$gate_dir/lib/wrapper.sh" "$cleanup_script" -- "$gate_dir/claude") 2>&1 )" || rc=$?
-assert_nonzero      "$rc"                         "claude is refused while a context @-import is unreadable"
-assert_contains     "$both" "$gate_real/notes.md" "  -> listing the denied import"
-assert_not_contains "$both" "RAN"                 "  -> and does not run"
+assert_fail --desc "claude is refused while a context @-import is unreadable" \
+    in_dir "$gate_dir/ws" scrubbed CHOPI_TEST_DENY="$gate_real/notes.md" \
+    "$gate_dir/lib/wrapper.sh" "$cleanup_script" -- "$gate_dir/claude"
+assert_contains     "$out" "$gate_real/notes.md" "  -> listing the denied import"
+assert_not_contains "$out" "RAN"                 "  -> and does not run"
 
-out=""; rc=0
-out="$( (cd "$gate_dir/ws" && scrubbed CHOPI_TEST_DENY="$gate_real/notes.md" \
-    "$gate_dir/lib/wrapper.sh" "$cleanup_script" -- /bin/sh -c 'echo RAN') 2>&1 )" || rc=$?
-assert_zero     "$rc"        "any other command runs despite the unreadable @-import"
+assert_succeed --desc "any other command runs despite the unreadable @-import" \
+    in_dir "$gate_dir/ws" scrubbed CHOPI_TEST_DENY="$gate_real/notes.md" \
+    "$gate_dir/lib/wrapper.sh" "$cleanup_script" -- /bin/sh -c 'echo RAN'
 assert_contains "$out" "RAN" "  -> the command itself runs"
 
 
 # ---------------------------------------------------------------------------
 echo "malformed input is refused before anything runs"
 # ---------------------------------------------------------------------------
-out="$(scrubbed "$WRAP" -- /bin/sh -c 'echo RAN' 2>&1)"; st=$?
-assert_contains     "$out" "invalid" "a run without CLEANUP_SCRIPT_PATH is refused"
+assert_fail --desc "a run without CLEANUP_SCRIPT_PATH is refused" scrubbed "$WRAP" -- /bin/sh -c 'echo RAN'
+assert_contains     "$out" "invalid" "  -> saying why"
 assert_not_contains "$out" "RAN"   "  -> and the command does not run"
-assert_nonzero "$st" "  -> and exits non-zero"
 
-out="$(env GIT_CONFIG_COUNT=nope "$WRAP" "$cleanup_script" a.b=c -- /bin/sh -c 'echo RAN' 2>&1)"; st=$?
-assert_contains     "$out" "integer" "a non-integer pre-existing GIT_CONFIG_COUNT is refused"
+assert_fail --desc "a non-integer pre-existing GIT_CONFIG_COUNT is refused" \
+    env GIT_CONFIG_COUNT=nope "$WRAP" "$cleanup_script" a.b=c -- /bin/sh -c 'echo RAN'
+assert_contains     "$out" "integer" "  -> saying why"
 assert_not_contains "$out" "RAN"     "  -> and the command does not run"
-assert_nonzero "$st" "  -> and exits non-zero"
 
-out="$(scrubbed "$WRAP" "$cleanup_script" a.b=c 2>&1)"; st=$?
-assert_contains "$out" "no command given" "pairs without '-- <command>' are refused"
-assert_nonzero "$st" "  -> and exits non-zero"
+assert_fail --desc "pairs without '-- <command>' are refused" scrubbed "$WRAP" "$cleanup_script" a.b=c
+assert_contains "$out" "no command given" "  -> saying why"
 
-out="$(scrubbed "$WRAP" "$cleanup_script" notapair -- /bin/sh -c 'echo RAN' 2>&1)"; st=$?
-assert_contains     "$out" "expected key=value" "an argument without '=' before '--' is refused"
+assert_fail --desc "an argument without '=' before '--' is refused" \
+    scrubbed "$WRAP" "$cleanup_script" notapair -- /bin/sh -c 'echo RAN'
+assert_contains     "$out" "expected key=value" "  -> saying why"
 assert_not_contains "$out" "RAN"                "  -> and the command does not run"
-assert_nonzero "$st" "  -> and exits non-zero"
 
-out="$(scrubbed "$WRAP" "$cleanup_script" =value -- /bin/sh -c 'echo RAN' 2>&1)"; st=$?
-assert_contains     "$out" "non-empty" "an empty key is refused"
+assert_fail --desc "an empty key is refused" \
+    scrubbed "$WRAP" "$cleanup_script" =value -- /bin/sh -c 'echo RAN'
+assert_contains     "$out" "non-empty" "  -> saying why"
 assert_not_contains "$out" "RAN"       "  -> and the command does not run"
-assert_nonzero "$st" "  -> and exits non-zero"
 
 
 # ---------------------------------------------------------------------------

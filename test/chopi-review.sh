@@ -16,7 +16,7 @@ header "test/chopi-review.sh -- unit tests for reviewing and applying queued pat
 
 TMPDIR="$(mktemp -d)"; export TMPDIR
 TMPDIR="$(cd "$TMPDIR" && pwd -P)"
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # The queue root is $HOME-derived, so point HOME into the temp dir before sourcing the lib: the
 # suite's own calls and the command under test then resolve the same root, and never the
@@ -85,7 +85,8 @@ queue_patch_into() {
     cp "$against/$file" "$scratch/a/$file"
     cp "$against/$file" "$scratch/b/$file"
     printf '%s\n' "$line" >> "$scratch/b/$file"
-    ( cd "$scratch" && git diff --no-index --no-prefix -- "a/$file" "b/$file" ) \
+    # git diff exits 1 on any difference.
+    ( cd "$scratch" && { git diff --no-index --no-prefix -- "a/$file" "b/$file" || [ $? -eq 1 ]; } ) \
         | queue_raw_patch "$slug" "$into" "$slug"
 }
 
@@ -131,7 +132,7 @@ creating_diff() {
 answers() {
     local given=("$@") last="s"
     [ "$#" -gt 0 ] && last="${given[$# - 1]}"
-    { [ "$#" -eq 0 ] || printf '%s\n' "${given[@]}"; yes "$last"; } 2>/dev/null
+    { [ "$#" -eq 0 ] || printf '%s\n' "${given[@]}"; yes "$last" || true; } 2>/dev/null
 }
 
 # Run a command with the suite's HOME. CHOPI_DIR is unset explicitly, since the suite itself may
@@ -142,7 +143,7 @@ with_test_env() {
 
 # The same, under a pty, with the pty's CRs stripped.
 under_pty() {
-    with_test_env script -q /dev/null "$@" 2>&1 | tr -d '\r'
+    { with_test_env script -q /dev/null "$@" 2>&1 || true; } | tr -d '\r'
 }
 
 # Output TEXT with git's diff colors dropped, for assertions about what a review says rather than
@@ -178,18 +179,15 @@ link_aside() { arity 2; local dir="$1" dest="$2"; mv "$dir" "$dest"; ln -s "$des
 target_log()  { arity 0; git -C "$target" log --format='%s' -1; }
 target_num_commits(){ arity 0; git -C "$target" rev-list --count HEAD; }
 
-# Captured exit codes below rely on errexit being off.
-set +e
-
 
 # ---------------------------------------------------------------------------
 echo "top-level refusals"
 # ---------------------------------------------------------------------------
-out="$(CHOPI_DIR="$repo" HOME="$home" "$repo/bin/chopi-review" --config "$config" 2>&1)"; st=$?
+CHOPI_DIR="$repo" HOME="$home" assert_fail "$repo/bin/chopi-review" --config "$config"
 assert_eq       "$st" 1              "inside the sandbox it refuses"
 assert_contains "$out" "on the host" "  -> pointing at the side of the sandbox that can apply a change"
 
-out="$(with_test_env "$repo/bin/chopi-review" --config "$config" < /dev/null 2>&1)"; st=$?
+assert_fail with_test_env "$repo/bin/chopi-review" --config "$config" < /dev/null
 assert_eq       "$st" 1              "without a terminal it refuses"
 assert_contains "$out" "interactive" "  -> saying why"
 
@@ -1155,7 +1153,7 @@ assert_contains "$out" "A rule from another session." "run by hand it reviews ev
 
 reset_fixture
 queue_patch skipped "A rule to skip."
-out="$(answers a | with_test_env bash -c "$exit_offer" 2>&1)"
+out="$(answers a | with_test_env bash -c "$exit_offer" 2>&1)" || true
 assert_eq "$out" "" "without a terminal the offer is skipped rather than stalling a scripted run"
 assert_eq "$(target_num_commits)" "$fixture_num_commits" "  -> and nothing is applied unattended"
 

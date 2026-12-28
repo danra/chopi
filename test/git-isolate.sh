@@ -16,7 +16,7 @@ protect_sh="$repo/.internal/git-protect.sh"
 
 # Exported so the scripts under test leave their temporaries here too.
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # Gets isolation profile path
 isolate_in() {
@@ -29,9 +29,6 @@ isolate_in_err() {
     local dir="$1"; shift
     (cd "$dir" && { "$protect_sh" "$@" >/dev/null; } 2>&1)
 }
-
-# Captured exit codes below rely on errexit being off.
-set +e
 
 
 # ---------------------------------------------------------------------------
@@ -46,8 +43,8 @@ ext_worktree="$TMPDIR/ext_worktree"
 git -C "$main_repo" worktree add -q -b ext "$ext_worktree"
 ext_worktree_real="$(realpath "$ext_worktree")"
 
-profile_path="$(isolate_in "$main_repo")"; st=$?
-assert_zero "$st" "isolating the main worktree exits zero"
+assert_succeed --desc "isolating the main worktree exits zero" isolate_in "$main_repo"
+profile_path="$out"
 assert_present "$profile_path" "the emitted path is a profile file that exists"
 profile="$(cat "$profile_path" 2>/dev/null)"
 
@@ -74,8 +71,8 @@ echo "--verbose prints the resolved git layout"
 # ---------------------------------------------------------------------------
 # The CHOPI_GIT_* layout globals drive every rule in the profile, so chopi's --verbose
 # forwards --verbose here to surface them (on stderr; the stdout contract stays clean).
-err="$(isolate_in_err "$main_repo" --verbose)"; st=$?
-assert_zero "$st" "a --verbose run exits zero"
+assert_succeed --desc "a --verbose run exits zero" isolate_in_err "$main_repo" --verbose
+err="$out"
 assert_contains "$err" "CHOPI_GIT_DIR                       = $gitdir"              "the target's governing git dir is printed"
 assert_contains "$err" "CHOPI_GIT_COMMON_DIR                = $gitdir"              "the shared git dir is printed"
 assert_contains "$err" "CHOPI_GIT_MAIN_WORKTREE             = $root"                "the main worktree is printed"
@@ -85,7 +82,7 @@ assert_contains "$err" "CHOPI_GIT_OTHER_WORKTREES           = $ext_worktree_real
 assert_contains "$err" "CHOPI_GIT_TARGET_SUB_MAIN_WORKTREES = (none)"               "a repo without submodules prints (none)..."
 assert_contains "$err" "CHOPI_GIT_TARGET_SUB_GITDIRS        = (none)"               "  -> ...for both submodule arrays"
 
-err="$(isolate_in_err "$main_repo")"
+assert_succeed isolate_in_err "$main_repo"; err="$out"
 assert_not_contains "$err" "CHOPI_GIT_" "without --verbose the layout is not printed"
 
 
@@ -95,8 +92,8 @@ echo "a linked worktree's isolation profile (DIR argument, as --worktree runs us
 feat="$root/.worktrees/feat"
 git -C "$main_repo" worktree add -q -b feat "$feat"
 
-profile_path="$(isolate_in "$main_repo" "$feat")"; st=$?
-assert_zero "$st" "isolating a linked worktree via DIR exits zero"
+assert_succeed --desc "isolating a linked worktree via DIR exits zero" isolate_in "$main_repo" "$feat"
+profile_path="$out"
 profile="$(cat "$profile_path" 2>/dev/null)"
 
 assert_contains "$profile" '(deny file-read* file-write* (subpath "'"$root"'"))'                  "profile denies the main repo tree"
@@ -110,16 +107,16 @@ assert_contains "$profile" '(allow file-read* file-write* (subpath "'"$feat"'"))
 assert_not_contains "$profile" '(deny file-write* (literal "'"$feat/.git"'"))'                    "  -> and does NOT pin the worktree's .git pointer (git-harden's job)"
 assert_contains "$profile" '(deny file-read* file-write* (literal "'"$profile_path"'"))'               "profile denies access to itself"
 
-profile_path="$(isolate_in "$feat")"; st=$?
-assert_zero "$st" "a bare run from inside a linked worktree exits zero"
+assert_succeed --desc "a bare run from inside a linked worktree exits zero" isolate_in "$feat"
+profile_path="$out"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains "$profile" '(deny file-read* file-write* (subpath "'"$root"'"))'                  "  -> it denies the main repo tree"
 assert_contains "$profile" '(allow file-read* file-write* (subpath "'"$feat"'"))'                 "  -> and re-allows the current worktree"
 
 inner="$feat/nest/inner"
 git -C "$main_repo" worktree add -q -b inner "$inner"
-profile_path="$(isolate_in "$main_repo" "$feat")"; st=$?
-assert_zero "$st" "a sibling nested inside the target worktree exits zero"
+assert_succeed --desc "a sibling nested inside the target worktree exits zero" isolate_in "$main_repo" "$feat"
+profile_path="$out"
 assert_rule_order "$profile_path" \
     '(allow file-read* file-write* (subpath "'"$feat"'"))' \
     '(deny file-read* file-write* (subpath "'"$inner"'"))' \
@@ -143,16 +140,16 @@ thesub="$repo_with_submodule/thesub"
 submodule_root="$(realpath "$thesub")"
 submodule_gitdir="$(realpath "$(git -C "$thesub" rev-parse --absolute-git-dir)")"
 
-err="$(isolate_in_err "$thesub" --verbose)"; st=$?
-assert_zero "$st" "isolating a submodule root exits zero"
+assert_succeed --desc "isolating a submodule root exits zero" isolate_in_err "$thesub" --verbose
+err="$out"
 assert_contains "$err" "CHOPI_GIT_MAIN_WORKTREE             = $submodule_root" "the submodule root itself is the main worktree (record corrected)"
 assert_contains "$err" "CHOPI_GIT_OTHER_WORKTREES           = (none)"    "  -> and the module gitdir is not mistaken for a sibling worktree"
 
-err="$(isolate_in_err "$repo_with_submodule" --verbose)"
+assert_succeed isolate_in_err "$repo_with_submodule" --verbose; err="$out"
 assert_contains "$err" "CHOPI_GIT_TARGET_SUB_MAIN_WORKTREES = $submodule_root"   "from the superproject, the submodule's main worktree is printed"
 assert_contains "$err" "CHOPI_GIT_TARGET_SUB_GITDIRS        = $submodule_gitdir" "  -> and its gitdir"
 
-profile_path="$(isolate_in "$thesub")"
+assert_succeed isolate_in "$thesub"; profile_path="$out"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains     "$profile" '(allow file-read* file-write* (subpath "'"$submodule_gitdir"'"))'  "the module gitdir (outside the worktree) is granted read-write"
 assert_not_contains "$profile" '(deny file-read* file-write* (subpath "'"$submodule_gitdir"'"))'   "  -> not denied as a sibling worktree"
@@ -163,8 +160,8 @@ assert_not_contains "$profile" '(deny file-read* file-write* (subpath "'"$submod
 submod_worktree="$TMPDIR/submod_worktree"
 git -C "$thesub" worktree add -q -b subfeat "$submod_worktree" >/dev/null 2>&1
 submodule_linked_worktree_path="$(realpath "$submod_worktree")"
-profile_path="$(isolate_in "$submod_worktree")"; st=$?
-assert_zero "$st" "isolating a linked worktree of a submodule exits zero"
+assert_succeed --desc "isolating a linked worktree of a submodule exits zero" isolate_in "$submod_worktree"
+profile_path="$out"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains "$profile" '(deny file-read* file-write* (subpath "'"$submodule_root"'"))'    "the submodule's main checkout is denied"
 assert_contains "$profile" '(allow file-read* file-write* (subpath "'"$submodule_linked_worktree_path"'"))' "  -> the target worktree is re-allowed"
@@ -179,12 +176,12 @@ make_repo "$sgd_root" --separate-git-dir "$sgd_git"
 sgd_root_real="$(realpath "$sgd_root")"
 sgd_git_real="$(realpath "$sgd_git")"
 
-err="$(isolate_in_err "$sgd_root" --verbose)"; st=$?
-assert_zero "$st" "isolating a separate-git-dir root exits zero"
+assert_succeed --desc "isolating a separate-git-dir root exits zero" isolate_in_err "$sgd_root" --verbose
+err="$out"
 assert_contains "$err" "CHOPI_GIT_MAIN_WORKTREE             = $sgd_root_real" "the root itself is the main worktree"
 assert_contains "$err" "CHOPI_GIT_OTHER_WORKTREES           = (none)"         "  -> and the detached gitdir is not mistaken for a sibling worktree"
 
-profile_path="$(isolate_in "$sgd_root")"
+assert_succeed isolate_in "$sgd_root"; profile_path="$out"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains     "$profile" '(allow file-read* file-write* (subpath "'"$sgd_git_real"'"))' "the detached gitdir (outside the worktree) is granted read-write"
 assert_not_contains "$profile" '(deny file-read* file-write* (subpath "'"$sgd_root_real"'"))' "the root itself is NOT denied"
@@ -193,8 +190,8 @@ assert_not_contains "$profile" '(deny file-read* file-write* (subpath "'"$sgd_ro
 sgdwt="$TMPDIR/sgdwt"
 git -C "$sgd_root" worktree add -q -b sgdfeat "$sgdwt" >/dev/null 2>&1
 sgdwt_real="$(realpath "$sgdwt")"
-profile_path="$(isolate_in "$sgdwt")"; st=$?
-assert_zero    "$st" "isolating a linked worktree of a separate-git-dir repo exits zero"
+assert_succeed --desc "isolating a linked worktree of a separate-git-dir repo exits zero" isolate_in "$sgdwt"
+profile_path="$out"
 assert_present "$profile_path" "  -> and a profile is built"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains "$profile" '(allow file-read* file-write* (subpath "'"$sgdwt_real"'"))'       "  -> the target worktree is re-allowed"
@@ -215,8 +212,8 @@ git -C "$bare_repo" worktree add -q -b bw2 "$barewt2" >/dev/null 2>&1
 barewt1_real="$(realpath "$barewt1")"
 barewt2_real="$(realpath "$barewt2")"
 
-profile_path="$(isolate_in "$barewt1")"; st=$?
-assert_zero    "$st" "isolating a bare repo's linked worktree exits zero"
+assert_succeed --desc "isolating a bare repo's linked worktree exits zero" isolate_in "$barewt1"
+profile_path="$out"
 assert_present "$profile_path" "  -> and a profile is built"
 profile="$(cat "$profile_path" 2>/dev/null)"
 assert_contains     "$profile" '(allow file-read* file-write* (subpath "'"$barewt1_real"'"))' "the target worktree is re-allowed"
@@ -224,7 +221,7 @@ assert_contains     "$profile" '(deny file-read* file-write* (subpath "'"$barewt
 assert_contains     "$profile" '(allow file-read* file-write* (subpath "'"$bare_repo_real"'"))' "the bare gitdir is granted read-write"
 assert_not_contains "$profile" '(deny file-read* file-write* (subpath "'"$bare_repo_real"'"))'  "  -> without first being denied as a pseudo main worktree"
 
-err="$(isolate_in_err "$barewt1" --verbose)"
+assert_succeed isolate_in_err "$barewt1" --verbose; err="$out"
 assert_contains     "$err" "CHOPI_GIT_MAIN_WORKTREE             = (unresolved)"  "--verbose reports the main worktree as unresolved"
 assert_not_contains "$err" "CHOPI_GIT_OTHER_WORKTREES           = $bare_repo_real" "  -> and the bare gitdir is not listed as a sibling worktree"
 
@@ -232,8 +229,8 @@ assert_not_contains "$err" "CHOPI_GIT_OTHER_WORKTREES           = $bare_repo_rea
 barewt1_nested="$barewt1/nested"
 git -C "$bare_repo" worktree add -q -b bw1nest "$barewt1_nested" >/dev/null 2>&1
 barewt1_nested_real="$(realpath "$barewt1_nested")"
-profile_path="$(isolate_in "$barewt1_nested")"; st=$?
-assert_zero "$st" "a target nested inside a sibling worktree exits zero"
+assert_succeed --desc "a target nested inside a sibling worktree exits zero" isolate_in "$barewt1_nested"
+profile_path="$out"
 assert_rule_order "$profile_path" \
     '(deny file-read* file-write* (subpath "'"$barewt1_real"'"))' \
     '(allow file-read* file-write* (subpath "'"$barewt1_nested_real"'"))' \
@@ -247,8 +244,8 @@ repo_newline="$TMPDIR/repo_newline"; make_repo "$repo_newline"
 newline_worktree="$TMPDIR/nl_$(printf 'a\nb')"
 git -C "$repo_newline" worktree add -q -b nlsib "$newline_worktree" >/dev/null 2>&1
 generated_profiles_paths_file="$TMPDIR/nl-profile"
-( cd "$repo_newline" && "$protect_sh" >"$generated_profiles_paths_file" 2>/dev/null ); st=$?
-assert_zero "$st" "isolation with a newline-path sibling exits zero"
+in_dir "$repo_newline" "$protect_sh" >"$generated_profiles_paths_file" 2>/dev/null
+ok "isolation with a newline-path sibling exits zero"
 profile_path="$(nul_record 1 <"$generated_profiles_paths_file")"
 newline_worktree_path="$(realpath "$newline_worktree")"
 profile="$(cat "$profile_path" 2>/dev/null)"

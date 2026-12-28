@@ -19,7 +19,7 @@ header "test/claude-context-check.sh -- unit tests for the in-sandbox Claude-con
 
 # Exported so any temporaries land here too.
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 NL=$'\n'
 
@@ -38,9 +38,6 @@ probe_read() {
     return "$PROBE_READ_SKIP"
 }
 
-# Captured exit codes below rely on errexit being off.
-set +e
-
 
 # ---------------------------------------------------------------------------
 echo "with every import readable, the check finds nothing and the run is not refused"
@@ -50,11 +47,9 @@ printf '@guide.md\n' > "$mono_real/CLAUDE.md"
 printf 'g\n'         > "$mono_real/guide.md"
 deny
 
-out="$(unreadable_claude_context_paths "$work_real")"
-assert_zero "$?" "the check exits zero"
+assert_succeed --desc "the check exits zero" unreadable_claude_context_paths "$work_real"
 assert_eq   "$out" "" "  -> and reports no denials"
-refuse_unreadable_claude_context "$work_real" >/dev/null 2>&1
-assert_zero "$?" "the refusal gate passes"
+assert_succeed --desc "the refusal gate passes" refuse_unreadable_claude_context "$work_real"
 
 
 # ---------------------------------------------------------------------------
@@ -66,11 +61,11 @@ printf 's\n' > "$notes/style.md"
 printf '@%s/style.md\n' "$notes" > "$mono_real/CLAUDE.md"
 deny "$notes/style.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_contains "$out" "$notes/style.md  (imported by $mono_real/CLAUDE.md)" "the denied import is listed with its importer"
 
-err="$(refuse_unreadable_claude_context "$work_real" 2>&1)"; rc=$?
-assert_nonzero  "$rc" "the refusal gate fails"
+assert_fail --desc "the refusal gate fails" refuse_unreadable_claude_context "$work_real"
+err="$out"
 assert_contains "$err" "$notes/style.md"                  "  -> the message lists the denied path"
 assert_contains "$err" "(imported by $mono_real/CLAUDE.md)" "  -> and its importer"
 assert_contains "$err" "CHOPI_SAFEHOUSE_FLAGS"            "  -> and names CHOPI_SAFEHOUSE_FLAGS"
@@ -85,7 +80,7 @@ make_workspace ghost
 printf 'Use @anthropic-ai/claude-code for agents\n' > "$mono_real/CLAUDE.md"
 deny
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_eq "$out" "" "a nonexistent import token reports nothing"
 
 
@@ -98,7 +93,7 @@ printf '@b.md\n' > "$mono_real/a.md"
 printf 'x\n'     > "$mono_real/b.md"
 deny "$mono_real/b.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_contains "$out" "$mono_real/b.md  (imported by $mono_real/a.md)" "the transitive denial is listed with the mid-chain importer"
 
 
@@ -107,7 +102,7 @@ echo "a denied mid-chain file is listed itself; what IT imports cannot be follow
 # ---------------------------------------------------------------------------
 deny "$mono_real/a.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_contains     "$out" "$mono_real/a.md  (imported by $mono_real/CLAUDE.md)" "the denied mid-chain import is listed"
 assert_not_contains "$out" "b.md"                                                  "  -> and its own imports are not reached (they surface once it is granted)"
 
@@ -126,7 +121,7 @@ ln -s "$target_dir/CLAUDE.md" "$mono_real/CLAUDE.md"
 target_dir_real="$(realpath "$target_dir")"
 deny "$mono_real/Guidelines.md" "$target_dir_real/Guidelines.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_contains "$out" "$mono_real/Guidelines.md  (imported by $mono_real/CLAUDE.md)"           "the denied import beside the link is listed"
 assert_contains "$out" "$target_dir_real/Guidelines.md  (imported by $target_dir_real/CLAUDE.md)" "the denied import beside the resolved target is listed"
 
@@ -146,7 +141,7 @@ ln -s "$elsewhere/sub.md" "$mono_real/sub.md"
 elsewhere_real="$(realpath "$elsewhere")"
 deny "$elsewhere_real/deep.md" "$mono_real/deep.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_contains     "$out" "$elsewhere_real/deep.md  (imported by $elsewhere_real/sub.md)" "the nested import beside the real target is checked"
 assert_not_contains "$out" "$mono_real/deep.md"                                              "the same-named file beside the mid-chain link is not probed"
 
@@ -161,7 +156,7 @@ printf '@%s/g.md\n' "$shared_notes" > "$mono_real/CLAUDE.md"
 printf '@%s/g.md\n' "$shared_notes" > "$mono_real/.claude/CLAUDE.md"
 deny "$shared_notes/g.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 listed="$(printf '%s\n' "$out" | grep -c 'dup-shared/g.md')"
 assert_eq "$listed" "1" "the shared denied import is listed once"
 
@@ -180,7 +175,7 @@ ln -s "$shared_ctx_dir/CLAUDE.md" "$mono_real/CLAUDE.md"
 ln -s "$shared_ctx_dir/CLAUDE.md" "$mono_real/.claude/CLAUDE.md"
 deny "$mono_real/notes.md" "$mono_real/.claude/notes.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_contains "$out" "$mono_real/notes.md  (imported by $mono_real/CLAUDE.md)" "the first link's denied import is listed"
 assert_contains "$out" "$mono_real/.claude/notes.md  (imported by $mono_real/.claude/CLAUDE.md)" "the second link's denied import is listed too"
 
@@ -194,7 +189,7 @@ printf '@../shared.md\n' > "$work_real/CLAUDE.md"
 printf 's\n' > "$mono_real/shared.md"
 deny "$work_real/../shared.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_contains "$out" "$work_real/../shared.md  (imported by $work_real/CLAUDE.md)" "the workspace CLAUDE.md's denied outside-the-workspace import is listed"
 
 
@@ -207,11 +202,11 @@ printf 'x\n' > "$shared_ctx/CLAUDE.md"
 ln -s "$shared_ctx/CLAUDE.md" "$mono_real/CLAUDE.md"
 deny "$mono_real/CLAUDE.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_contains "$out" "$shared_ctx/CLAUDE.md  (symlink target of $mono_real/CLAUDE.md)" "the denied file is listed by its target, naming the link"
 
-err="$(refuse_unreadable_claude_context "$work_real" 2>&1)"; rc=$?
-assert_nonzero  "$rc" "the refusal gate fails"
+assert_fail --desc "the refusal gate fails" refuse_unreadable_claude_context "$work_real"
+err="$out"
 assert_contains "$err" "$shared_ctx/CLAUDE.md  (symlink target of $mono_real/CLAUDE.md)" "  -> the message names the target, and the link it came from"
 assert_not_contains "$err" "a grant cannot cover an @-import" "  -> without the import-only isolation-zone note"
 
@@ -225,7 +220,7 @@ printf 'x\n' > "$mono_real/common/CLAUDE.md"
 ln -s common/CLAUDE.md "$mono_real/CLAUDE.md"
 deny "$mono_real/CLAUDE.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_contains "$out" "$mono_real/common/CLAUDE.md  (symlink target of $mono_real/CLAUDE.md)" "the target is named as an absolute path"
 
 
@@ -238,7 +233,7 @@ printf 'x\n' > "$shared_dir/CLAUDE.md"
 ln -s "$shared_dir" "$mono_real/.claude"
 deny "$mono_real/.claude/CLAUDE.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_contains "$out" "$shared_dir/CLAUDE.md  (via the symlink at $mono_real/.claude)" "the denied path is rebased onto the link's target, naming the link"
 
 
@@ -258,7 +253,7 @@ printf 'n\n'             > "$mono_real/.claude/dot-notes.md"
 deny "$mono_real/CLAUDE.md" "$mono_real/notes.md" \
      "$mono_real/.claude/CLAUDE.md" "$mono_real/.claude/dot-notes.md"
 
-out="$(unreadable_claude_context_paths "$work_real")"
+assert_succeed unreadable_claude_context_paths "$work_real"
 assert_eq "$out" "" "neither the denied context files nor their imports are reported"
 
 

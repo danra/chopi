@@ -2,6 +2,8 @@
 #
 # test/lib.sh -- shared utilities for chopi's tests
 
+unset CHOPI_ALLOW_SELF  # the tests check the refusals it downgrades
+
 pass=0
 fail=0
 
@@ -95,6 +97,57 @@ assert_nonzero() {
     fi
 }
 
+# assert_{succeed,fail} [--desc DESC] COMMAND [ARGS...]
+# Run COMMAND in a subshell, saving its output (stderr included) in `out`,
+# and end the test if COMMAND does the opposite of what's expected.
+# assert_fail also leaves its exit status in `st`, and ends the test if COMMAND
+# dies of an unset variable, which would otherwise pass for a refusal.
+assert_succeed() {
+    arity_min 1
+    local desc=""
+    if [ "$1" = --desc ]; then arity_min 3; desc="$2"; shift 2; fi
+    local command_with_args=("$@")
+    # Not `|| st=$?`, under which newer bash (e.g. 5.3) ignores the `set -e` inside.
+    set +e
+    out="$(set -e; "${command_with_args[@]}" 2>&1)"
+    st=$?
+    set -e
+    [ "$st" -eq 0 ] || end_test "${desc:+$desc: }'${command_with_args[*]}' exits $st, should succeed"
+    [ -z "$desc" ] || ok "$desc"
+}
+
+assert_fail() {
+    arity_min 1
+    local desc=""
+    if [ "$1" = --desc ]; then arity_min 3; desc="$2"; shift 2; fi
+    local command_with_args=("$@")
+    st=0
+    out="$("${command_with_args[@]}" 2>&1)" || st=$?
+    [ "$st" -ne 0 ] || end_test "${desc:+$desc: }'${command_with_args[*]}' succeeds, should fail"
+    [[ "$out" != *": unbound variable"* ]] \
+        || end_test "${desc:+$desc: }'${command_with_args[*]}' dies of an unset variable"
+    [ -z "$desc" ] || ok "$desc"
+}
+
+# end_test FINDING -- for assert_{succeed,fail}: report FINDING, with the line calling them
+# and COMMAND's output, and end the test.
+end_test() {
+    arity 1
+    local finding="$1"
+    # BASH_SOURCE[2] and BASH_LINENO[1] are where assert_{succeed,fail} was called.
+    bad "$finding (${BASH_SOURCE[2]}:${BASH_LINENO[1]})"
+    printf '%s\n' "$out"
+    exit 1
+}
+
+# in_dir DIR COMMAND [ARGS...] -- run COMMAND from DIR
+in_dir() {
+    arity_min 2
+    local dir="$1"; shift
+    local command_with_args=("$@")
+    ( cd "$dir" && "${command_with_args[@]}" )
+}
+
 # assert_pid_exits PID MSG -- assert PID exits within ~3s, killing it if not, so a failure leaves no
 # stray behind.
 assert_pid_exits() {
@@ -105,7 +158,7 @@ assert_pid_exits() {
         ''|*[!0-9]*) bad "$msg (no PID to watch: '$pid')"; return ;;
     esac
     for _ in {1..30}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
-    kill -0 "$pid" 2>/dev/null; st=$?
+    st=0; kill -0 "$pid" 2>/dev/null || st=$?
     assert_nonzero "$st" "$msg"
     [ "$st" -ne 0 ] || kill "$pid"
 }
@@ -211,7 +264,7 @@ stop_a_rebase_in() {
     printf 'A\n'    >> "$dir/_c.txt"; git -C "$dir" commit -qam _ca
     git -C "$dir" checkout -q -b _sideB HEAD~1
     printf 'B\n'    >> "$dir/_c.txt"; git -C "$dir" commit -qam _cb
-    git -C "$dir" rebase _sideA >/dev/null 2>&1
+    git -C "$dir" rebase _sideA >/dev/null 2>&1 || true
 }
 
 # stop_a_cherry_pick_in DIR -- leave worktree DIR paused mid cherry-pick sequence on a conflict.
@@ -225,7 +278,7 @@ stop_a_cherry_pick_in() {
     printf 'z\n'       > "$dir/_z.txt"; git -C "$dir" add _z.txt; git -C "$dir" commit -qam _tB
     git -C "$dir" checkout -q _base
     printf 'baseX\n'  >> "$dir/_q.txt"; git -C "$dir" commit -qam _bx
-    git -C "$dir" cherry-pick _topic~1 _topic >/dev/null 2>&1
+    git -C "$dir" cherry-pick _topic~1 _topic >/dev/null 2>&1 || true
 }
 
 # stop_a_revert_in DIR -- leave worktree DIR paused mid revert sequence on a conflict. Reverting
@@ -236,7 +289,7 @@ stop_a_revert_in() {
     git -C "$dir" checkout -q -b _revbranch
     printf 'A\n' > "$dir/_v.txt"; git -C "$dir" add _v.txt; git -C "$dir" commit -qm _rA
     printf 'B\n' > "$dir/_v.txt"; git -C "$dir" commit -qam _rB
-    git -C "$dir" revert --no-edit HEAD~1 HEAD >/dev/null 2>&1
+    git -C "$dir" revert --no-edit HEAD~1 HEAD >/dev/null 2>&1 || true
 }
 
 # Print the N'th (1-based) NUL-terminated record from stdin; prints nothing when there
@@ -260,9 +313,23 @@ upper_case_name() {
 }
 
 summary() {
+    finished=yes
     echo
     echo "$pass passed, $fail failed"
     [ "$fail" -eq 0 ]
+}
+
+# skip REASON -- end a test that can't run here, as passed
+skip() { arity 1; local reason="$1"; echo "SKIP: $reason"; finished=yes; exit 0; }
+
+# require_finished -- fail a test that stops before it finished, saying where; for its EXIT trap.
+# Without it, errexit ends a test without a word, and bash 3.2 even exits 0 when, with errexit on, a
+# script that has an EXIT trap dies of an unset variable or of a file it can't source.
+require_finished() {
+    arity 0
+    [ -z "${finished:-}" ] || return 0
+    echo "the test stopped before it finished, at: $BASH_COMMAND" >&2
+    exit 1
 }
 
 # git >= 2.38 refuses file-protocol submodules by default; allow for test

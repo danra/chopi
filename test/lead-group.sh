@@ -8,12 +8,11 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$repo/.internal/util.sh"
 . "$repo/test/lib.sh"
-set +euo pipefail
 
 header "test/lead-group.sh -- unit tests for .internal/util.sh's lead_group"
 
 TMPDIR="$(mktemp -d)"; export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
+trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 
 # Each lead_group runs bare in a shell with `set -euo pipefail`: a failing command lead_group leaves
 # unguarded would end it there, skipping the rest of its work.
@@ -65,7 +64,7 @@ child_pid_file="$TMPDIR/lead-group-child"
     for _ in {1..50}; do [ -s "$child_pid_file" ] && break; sleep 0.1; done
     kill -TERM "$leader"
     wait "$leader"
-) 2>/dev/null
+) 2>/dev/null || true
 child="$(cat "$child_pid_file")"
 assert_pid_exits "$child" "SIGTERM to lead_group's leader stops what it leads"
 
