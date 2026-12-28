@@ -88,7 +88,6 @@ accepts() {
 }
 
 # A target dropped from enforcement: admitted with a warning, the other targets still enforced.
-# stderr goes through a file, since a subshell would lose CHOPI_WRITE_TARGET_PATHS.
 admits_unenforced() {
     local desc="$1" label="$2" kept="$3"; shift 3
     CHOPI_SAFE_WRITE_TARGETS=("$@")
@@ -245,8 +244,8 @@ refuses "  -> and so is the git dir itself, reached relatively" "has a .git comp
 # legitimately writes, leaving a session that can't work.
 refuses "a directory enclosing the workspace is refused as a target" "contains the workspace" "$TMPDIR"
 
-# The workspace itself is admitted, unenforced: launching in exactly a target is deliberate
-# work on it, which git already reviews.
+# The workspace itself is admitted, unenforced: launching in exactly a target is likely deliberate
+# work on it.
 admits_unenforced "a target that is exactly the workspace is admitted" note "$guidelines" . "$guidelines"
 
 CHOPI_SAFE_WRITE_TARGETS=("$work")

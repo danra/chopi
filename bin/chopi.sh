@@ -216,9 +216,6 @@ main() {
         return 1
     fi
     local queue_grant_flags=() queue_deny_flags=() queue_env=() queue_dir="" targets=""
-    # Gated on the enforced targets, not the config: a target that is the workspace, or
-    # contains it under CHOPI_ALLOW_SAFE_WRITE_TARGET, drops out, and all dropping out
-    # leaves no queue to set up.
     if [ "${#CHOPI_WRITE_TARGET_PATHS[@]}" -gt 0 ]; then
         queue_dir="$(create_patch_queue "$run_dir")" \
             || { echo "chopi: refusing to run" >&2; return 1; }
