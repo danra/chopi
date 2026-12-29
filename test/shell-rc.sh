@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/shell-rc.sh -- unit tests for the shell startup file helpers
-#
-# These edit the user's shell rc, so the properties that matter are that the removal is
-# exact (it must not eat an unrelated PATH edit, or a line that merely contains ours),
-# that an install/uninstall cycle round-trips the file byte for byte, and that the
-# rewrite preserves the file's mode instead of leaving mktemp's 0600 behind.
 
 set -euo pipefail
 

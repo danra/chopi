@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/lead-group.sh -- unit tests for lead_group, which runs a command at the head of its own
-# process group
 
 set -euo pipefail
 

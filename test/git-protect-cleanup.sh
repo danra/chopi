@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/git-protect-cleanup.sh -- unit tests for the teardown abort of in-progress rebases and
-# cherry-pick/revert sequences. Runs real git operations in scratch repos; no sandbox needed.
 
 set -euo pipefail
 

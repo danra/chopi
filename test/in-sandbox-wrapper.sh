@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/in-sandbox-wrapper.sh -- unit tests for the in-sandbox wrapper: its
-# git-config appending, its GitHub->relay reroute gate, and its run-the-command-then-cleanup
-# teardown.
 
 # shellcheck disable=SC2016  # GIT_CONFIG_* vars expand in the shell the wrapper execs, not in this script
 

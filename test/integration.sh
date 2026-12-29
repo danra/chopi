@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/integration.sh -- chopi's end-to-end integration tests
-#
-# runs real sandbox-protected commands through the `chopi` command (bin/chopi -> chopi.sh), each
-# with the real outgoing proxy it starts for its session, then asserts that filesystem and
-# network access are exactly what the policy allows -- no more, no less:
-#
-#   * filesystem: read/write inside the workspace works; reads/writes OUTSIDE it (incl.
-#     chopi's own dir) are denied.
-#   * network: an allowed host is reachable THROUGH the proxy; a host that's not allowed
-#     is refused by the proxy (and the denial is logged + notified); any direct outgoing connection
-#     that bypasses the proxy, or aims at a non-allowlisted loopback port -- another session's
-#     proxy included -- is blocked by Seatbelt. A session's proxy stops with the session.
-#   * network config hot reload: an edit to the network config takes effect while the session
-#     runs; a broken edit is refused loudly and the previous config stays in effect.
 
 set -euo pipefail
 

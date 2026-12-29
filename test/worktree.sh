@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/worktree.sh -- unit tests for the --worktree setup helper
 
 set -euo pipefail
 

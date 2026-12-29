@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/write-targets.sh -- unit tests for the patch queue's config and grants
 
 set -euo pipefail
 

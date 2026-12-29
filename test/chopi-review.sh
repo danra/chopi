@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/chopi-review.sh -- unit tests for reviewing and applying queued patches
-#
-# chopi-review is interactive: it refuses a non-terminal, and its apply/reject/skip prompt is
-# the review. So the suite drives the real command through a pty (script -q /dev/null), feeding
-# the answers a reviewer would type -- see answers() for why the last one repeats forever.
 
 set -euo pipefail
 

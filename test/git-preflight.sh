@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/git-preflight.sh -- unit tests for the git refusal checks
 
 set -euo pipefail
 

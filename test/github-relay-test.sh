@@ -1,38 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/github-relay-test.sh -- manual end-to-end smoke test for the GitHub relay.
-#
-# NOT run by `make test`; it needs a repo you can push to to run fully, set in env
-# as ALLOW_REPO=<owner/repo>
-#
-# It renders the relay config for a throwaway allowlist, starts the relays as a session's proxy
-# does (chopi-smokescreen, starting caddy), and checks that:
-#   0. the relay listens on loopback only                          (not on all interfaces)
-#   1. anonymous public fetch works through the relay
-#   1b. a gzipped fetch is decoded by GitHub
-#   1c. fetch of a private/nonexistent repo fails with an informative error message
-#   2. push to a non-allowlisted repo fails with an informative error message
-#   2b. non-git requests still fail closed (403), with a deny message git displays
-#   3. (opt) push/fetch authorized for allowlisted repo
-#   3b. (opt) git-lfs push/fetch round-trips through the relay (the real blob survives)
-#   4a. gh's anonymous API read works and leaks no token to a non-allowlisted repo
-#   4b. GraphQL is refused, and gh displays the deny             (not path-scopable -> fail closed)
-#   4c. account-level endpoints are refused                      (fail closed)
-#   4d. (opt) an allowlisted repo's gh read is authenticated     (injected Bearer token)
-#   4e. absolute api.github.com URLs route like api.github.localhost  (gh follows them on the socket)
-#   4f. signed-storage GETs are proxied anonymously to GitHub's storage hosts
-#   4g. an unmatched Host on the API socket fails loudly              (not Caddy's empty-200 default)
-#   4h. an anonymous authed-only API operation is refused with a message naming the allowlist
-#   4i. (opt) a real Actions job log: API -> redirect -> signed storage, all over the one socket
-#   4j. id-form /repositories/{id} URLs are served anonymously  (pagination Links, renamed-repo redirects)
-#   4k. (opt) an allowlisted repo's pagination Links keep naming the repo  (page 2 stays authenticated)
-#   4m. (opt) a release with an asset: gh POSTs the asset to uploads.github.com (the API's
-#       upload_url host) over the same socket, and the relay serves it authed
-#   4n. search off the scoped code search route is refused, stating the rule; (opt) gh search
-#       code scoped to the allowlisted owner works, and its pagination Link stays on the route
-#   5. a credential GitHub rejects fails with an informative error message (git, API, and
-#      uploads), a dot-segment traversal cannot carry the credential past the allowlist, and
-#      code search and org Dependabot alerts carry it only when scoped to an owner/* entry
 
 set -euo pipefail
 

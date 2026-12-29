@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/lib-test.sh -- unit tests for lib.sh, the tests' shared utilities
 
 set -euo pipefail
 

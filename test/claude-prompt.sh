@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/claude-prompt.sh -- unit tests for chopi's addition to claude's prompt
 
 set -euo pipefail
 

@@ -1,28 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/preflight.sh -- unit tests for preflight checks
-#
-# Covers the security-critical logic that decides whether a run is even allowed to start:
-#
-#   * is_path_within / the workspace-overlap predicate -- if this loosens, a sandboxed
-#     command could be handed read/write to its own sandboxing policy.
-#   * preflight_initial -- the chopi-dir overlap refusal (and its CHOPI_ALLOW_SELF
-#     downgrade).
-#   * preflight_config_placement -- refusing a custom --config that lives inside the workspace.
-#   * resolve_network_config -- resolving the proxy's config to the real paths that
-#     write_proxy_config_profile keeps the sandboxed command from writing.
-#   * preflight_legacy_network_config / refuse_legacy_network_files -- refusing the
-#     files the network config replaced. Otherwise chopi would silently drop the hosts and repos
-#     in them.
-#   * workspace_config_dir / resolve_workspace_config_dir -- which repo's own proxy config a
-#     session reads, and refusing one that leads out of the dir every session protects.
-#   * load_workspace_sandbox_config -- a repo's own sandbox config only adding to the base arrays,
-#     and refusing a file a sandboxed command may have written.
-#   * preflight_proxy_config_links -- refusing a proxy config file with other hard links, which the
-#     sandboxed command may write through, whether a session uses it or not.
-#   * rule / the Seatbelt-rule emitter -- its empty-PATH refusal keeps an
-#     accidentally-empty variable from becoming a silently misapplied rule.
-#   * ancestry_rules -- where its walk up a path's ancestry starts and stops.
 
 set -euo pipefail
 

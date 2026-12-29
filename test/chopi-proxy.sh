@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/chopi-proxy.sh -- unit tests for chopi's proxy
 
 set -euo pipefail
 

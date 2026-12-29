@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/claude-context-check.sh -- unit tests for the in-sandbox Claude-context
-# follow-and-refuse walk: follow the imports, list what the sandbox denies.
-#
-# These tests run unsandboxed, where a Seatbelt EPERM cannot be provoked, so probe_read is
-# redefined to deny exactly the paths in $deny_paths; the rest of the walk is the real code.
-# The real probe's errno classification is exercised by test/integration.sh under the real
-# sandbox.
 
 set -euo pipefail
 
@@ -30,6 +22,7 @@ deny() {
 }
 deny
 
+# Unsandboxed, a Seatbelt EPERM cannot be provoked; test/integration.sh exercises the real probe.
 probe_read() {
     arity 1
     local path="$1"

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/chopi-queue-patch.sh -- unit tests for authoring and queueing patches in-session
 
 set -euo pipefail
 

@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/github-relays-caddyfile.sh -- unit tests for the GitHub relays config generator.
-#
-# Assert the generated Caddyfile structure and that the path matchers accept/reject the right paths.
 
 set -euo pipefail
 

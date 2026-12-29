@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/git-isolate.sh -- unit tests for the worktree-isolation profile
 
 set -euo pipefail
 

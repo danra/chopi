@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/github-relay-reroute.sh -- unit tests for chopi's GitHub->relay git-routing helpers
 
 set -euo pipefail
 

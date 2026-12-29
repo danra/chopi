@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/git-harden.sh -- unit tests for the git-internals hardening profile
 
 set -euo pipefail
 

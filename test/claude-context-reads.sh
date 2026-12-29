@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/claude-context-reads.sh -- unit tests for the Claude context read profile
 
 set -euo pipefail
 

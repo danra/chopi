@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-# test/install.sh -- unit tests for install.sh's option parsing
 
 set -euo pipefail
 
