@@ -17,7 +17,7 @@ CHOPI_RUN_DIR="$TMPDIR/chopi"
 . "$repo/.internal/classify-log.sh"
 . "$repo/.internal/session-proxy.sh"
 
-header "test/chopi-proxy.sh -- unit tests for the proxy's log logic + github migration refusal + session network holes + session proxy lifecycle"
+header "test/chopi-proxy.sh -- unit tests for the proxy"
 
 
 # ---------------------------------------------------------------------------
