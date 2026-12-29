@@ -832,10 +832,11 @@ is_github_relay_reroute_effective() {
     arity 1
     local port="$1"
     local relay="http://127.0.0.1:$port"
+    local repo="o/r"
     local src resolved
-    for src in "https://github.com/o/r" "git@github.com:o/r" "ssh://git@github.com/o/r"; do
+    for src in "https://github.com/$repo" "git@github.com:$repo" "ssh://git@github.com/$repo"; do
         resolved="$(git ls-remote --get-url "$src")" || return 2
-        [ "$resolved" = "$relay/o/r" ] || return 1
+        [ "$resolved" = "$relay/$repo" ] || return 1
     done
     return 0
 }
