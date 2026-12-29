@@ -169,7 +169,7 @@ assert_contains     "$out" "overrides chopi's GitHub relay routing" "  -> saying
 assert_not_contains "$out" "RAN"                                    "  -> and the command does not run"
 assert_eq "$(cat "$cleanup_marker")" "" "  -> the cleanup is not run (no command ran)"
 
-# A git that can't run at all fails the gate too, which must not read as a competing rewrite.
+# A git that can't run at all fails the gate too, saying why it couldn't run.
 broken_git_dir="$TMPDIR/broken-git"; mkdir -p "$broken_git_dir"
 printf '#!/bin/sh\necho "xcode-select: error: No developer tools were found" >&2\nexit 1\n' \
     > "$broken_git_dir/git"
