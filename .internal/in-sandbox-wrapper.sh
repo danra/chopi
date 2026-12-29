@@ -71,9 +71,8 @@ main() {
     export GIT_CONFIG_COUNT="$count"
 
     # With the final command-scope config now exported, confirm chopi's GitHub->relay rewrite
-    # actually wins it: a competing insteadOf in the user's config takes the longest-prefix tie
-    # (earlier-read scopes win it) and would divert github git off the relay onto a transport
-    # the sandbox blocks. Checked here, in-sandbox, against exactly the config "$@" will see.
+    # actually works. Checked here, in-sandbox, against exactly the config the sandboxed command
+    # will see.
     if [ -z "${CHOPI_GITHUB_RELAY_PORT:-}" ]; then
         echo "$prog: CHOPI_GITHUB_RELAY_PORT is not set" >&2
         return 2
