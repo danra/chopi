@@ -820,7 +820,7 @@ gh_token_source() {
     if [ -n "$token" ]; then echo env; else echo none; fi
 }
 
-# Do github remote URLs resolve to the git relay on PORT under the ambient git config (all
+# Do github remote URLs resolve to the git relay on PORT under the git config in effect (all
 # scopes, read from the current directory)? The in-sandbox wrapper runs this after exporting
 # chopi's rewrites into the command scope, so it checks exactly the config the sandboxed command
 # will see: a competing insteadOf in an earlier-read scope wins the longest-prefix tie and would

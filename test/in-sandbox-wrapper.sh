@@ -27,8 +27,8 @@ trap 'rm -rf "$TMPDIR"; require_finished' EXIT
 mkdir "$TMPDIR/sandbox-bash" && ln -s /bin/bash "$TMPDIR/sandbox-bash/bash"
 export PATH="$TMPDIR/sandbox-bash:$PATH"
 
-# The wrapper gates every run on the GitHub->relay reroute being effective under the ambient git
-# config. For the config test cases, neutralize the developer's config and satisfy the gate by using
+# The wrapper gates every run on the git config in effect rerouting GitHub to the relay.
+# For the config test cases, neutralize the developer's config and satisfy the gate by using
 # a global config and running from a clean dir.
 # The gate test cases later override GIT_CONFIG_GLOBAL, so the config setup here doesn't affect them.
 export GIT_CONFIG_SYSTEM=/dev/null
